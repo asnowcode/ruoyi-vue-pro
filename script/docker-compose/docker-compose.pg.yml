@@ -18,6 +18,7 @@ services:
     - ../../sql/postgresql/ruoyi-vue-pro.sql:/docker-entrypoint-initdb.d/01-ruoyi-vue-pro.sql:ro
     - ../../sql/postgresql/quartz.sql:/docker-entrypoint-initdb.d/02-quartz.sql:ro
     - ../../sql/postgresql/bpm.sql:/docker-entrypoint-initdb.d/03-bpm.sql:ro
+    - ../../sql/postgresql/task_menu_init.sql:/docker-entrypoint-initdb.d/04-task-menu.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-yudao} -d ${PG_DATABASE:-ruoyi-vue-pro}"]
       interval: 10s
@@ -65,7 +66,7 @@ services:
       SPRING_DATA_REDIS_PORT: 6379
       SPRING_DATA_REDIS_DATABASE: 0
       SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD}
-      YUDAO_CAPTCHA_ENABLE: ${YUDAO_CAPTCHA_ENABLE:-true}
+      YUDAO_CAPTCHA_ENABLE: ${YUDAO_CAPTCHA_ENABLE:-false}
       YUDAO_DEMO: "false"
     depends_on:
       postgres:
@@ -89,7 +90,7 @@ services:
       TZ: Africa/Niamey
       VITE_OPEN: "false"
       VITE_BASE_URL: "http://127.0.0.1:48080"
-      VITE_APP_CAPTCHA_ENABLE: "${YUDAO_CAPTCHA_ENABLE:-true}"
+      VITE_APP_CAPTCHA_ENABLE: "${YUDAO_CAPTCHA_ENABLE:-false}"
     volumes:
     - ${FRONTEND_DIR:-../../../task-ui-admin}:/app
     - web-dev-node-modules:/app/node_modules
@@ -106,7 +107,7 @@ services:
         NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim}
         PNPM_REGISTRY: ${PNPM_REGISTRY:-https://registry.npmjs.org}
         VITE_BASE_URL: "http://127.0.0.1:${WEB_PORT:-8080}"
-        VITE_APP_CAPTCHA_ENABLE: "${YUDAO_CAPTCHA_ENABLE:-true}"
+        VITE_APP_CAPTCHA_ENABLE: "${YUDAO_CAPTCHA_ENABLE:-false}"
     image: task-ui-admin:${IMAGE_TAG:-local}
     restart: unless-stopped
     environment:
