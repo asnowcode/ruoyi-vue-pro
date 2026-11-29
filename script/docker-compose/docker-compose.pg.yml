@@ -1,0 +1,125 @@
+name: task-mng-pro
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      TZ: Africa/Niamey
+      PGTZ: Africa/Niamey
+      POSTGRES_DB: ${PG_DATABASE:-ruoyi-vue-pro}
+      POSTGRES_USER: ${PG_USER:-yudao}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?请在 .env 中设置 PG_PASSWORD}
+    ports:
+    # 映射到 15432，避开你本机已有的 5434 (pg18local-db-1)
+    - "127.0.0.1:15432:5432"
+    volumes:
+    - pg-data:/var/lib/postgresql/data
+    - ../../sql/postgresql/ruoyi-vue-pro.sql:/docker-entrypoint-initdb.d/01-ruoyi-vue-pro.sql:ro
+    - ../../sql/postgresql/quartz.sql:/docker-entrypoint-initdb.d/02-quartz.sql:ro
+    - ../../sql/postgresql/bpm.sql:/docker-entrypoint-initdb.d/03-bpm.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-yudao} -d ${PG_DATABASE:-ruoyi-vue-pro}"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?请在 .env 中设置 REDIS_PASSWORD}"]
+    environment:
+      TZ: Africa/Niamey
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    ports:
+    # 映射到 16379，避开宿主机默认 6379
+    - "127.0.0.1:16379:6379"
+    volumes:
+    - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  yudao-server:
+    profiles: ["dev", "full"]   # 日常仅启 DB/Redis 时不启；--profile dev 或 --profile full 时一起启动
+    build:
+      context: ../../yudao-server
+    image: yudao-server:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    ports:
+    - "127.0.0.1:48080:48080"
+    environment:
+      TZ: Africa/Niamey
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      JAVA_OPTS: ${JAVA_OPTS:--Xms512m -Xmx1024m -Duser.timezone=Africa/Niamey -Djava.security.egd=file:/dev/./urandom}
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_URL: jdbc:postgresql://postgres:5432/${PG_DATABASE:-ruoyi-vue-pro}
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_USERNAME: ${PG_USER:-yudao}
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_PASSWORD: ${PG_PASSWORD}
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_SLAVE_URL: jdbc:postgresql://postgres:5432/${PG_DATABASE:-ruoyi-vue-pro}
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_SLAVE_USERNAME: ${PG_USER:-yudao}
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_SLAVE_PASSWORD: ${PG_PASSWORD}
+      # Spring Boot 4.x (master-jdk25) 使用 SPRING_DATA_REDIS_*
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_DATABASE: 0
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD}
+      YUDAO_CAPTCHA_ENABLE: ${YUDAO_CAPTCHA_ENABLE:-true}
+      YUDAO_DEMO: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web-dev:
+    profiles: ["dev"]
+    build:
+      context: ${FRONTEND_DIR:-../../../task-ui-admin}
+      dockerfile: Dockerfile.dev
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim}
+        PNPM_REGISTRY: ${PNPM_REGISTRY:-https://registry.npmjs.org}
+    image: task-ui-admin:dev
+    restart: unless-stopped
+    ports:
+    - "127.0.0.1:${FRONTEND_DEV_PORT:-5173}:80"
+    environment:
+      TZ: Africa/Niamey
+      VITE_OPEN: "false"
+      VITE_BASE_URL: "http://127.0.0.1:48080"
+      VITE_APP_CAPTCHA_ENABLE: "${YUDAO_CAPTCHA_ENABLE:-true}"
+    volumes:
+    - ${FRONTEND_DIR:-../../../task-ui-admin}:/app
+    - web-dev-node-modules:/app/node_modules
+    depends_on:
+      yudao-server:
+        condition: service_started
+
+  web:
+    profiles: ["full"]
+    build:
+      context: ${FRONTEND_DIR:-../../../task-ui-admin}
+      dockerfile: Dockerfile.prod
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-bookworm-slim}
+        PNPM_REGISTRY: ${PNPM_REGISTRY:-https://registry.npmjs.org}
+        VITE_BASE_URL: "http://127.0.0.1:${WEB_PORT:-8080}"
+        VITE_APP_CAPTCHA_ENABLE: "${YUDAO_CAPTCHA_ENABLE:-true}"
+    image: task-ui-admin:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    environment:
+      TZ: Africa/Niamey
+    ports:
+    - "127.0.0.1:${WEB_PORT:-8080}:80"
+    volumes:
+    - ./nginx/default.pg.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      yudao-server:
+        condition: service_started
+
+volumes:
+  pg-data:
+  redis-data:
+  web-dev-node-modules:

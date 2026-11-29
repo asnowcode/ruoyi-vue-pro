@@ -58,3 +58,10 @@ application-my.yaml
 /output
 /.playwright-cli
 /.playwright-mcp
+
+# Local IDE, AI tooling, debug scripts & compose env
+.serena/
+.openidea/
+mise.toml
+script/http/
+script/docker-compose/.env
