@@ -65,3 +65,6 @@ application-my.yaml
 mise.toml
 script/http/
 script/docker-compose/.env
+
+# Standalone project documentation repo (tracked by its own git inside /docs)
+/docs/
