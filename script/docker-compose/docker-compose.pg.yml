@@ -19,6 +19,7 @@ services:
     - ../../sql/postgresql/quartz.sql:/docker-entrypoint-initdb.d/02-quartz.sql:ro
     - ../../sql/postgresql/bpm.sql:/docker-entrypoint-initdb.d/03-bpm.sql:ro
     - ../../sql/postgresql/task_menu_init.sql:/docker-entrypoint-initdb.d/04-task-menu.sql:ro
+    - ../../sql/postgresql/system_menu_lucide_icons.sql:/docker-entrypoint-initdb.d/05-menu-lucide-icons.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-yudao} -d ${PG_DATABASE:-ruoyi-vue-pro}"]
       interval: 10s
