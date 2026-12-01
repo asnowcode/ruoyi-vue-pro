@@ -11,6 +11,7 @@ import java.util.Map;
 public final class PmsTaskWorkspaceVO {
     private PmsTaskWorkspaceVO() {}
 
+    public record User(Long id, String nickname, String avatar, Long deptId, Long managerId) {}
     public record Member(@NotNull Long userId, @NotNull @Min(1) @Max(4) Integer level) {}
     @Data
     public static class ProjectSave {

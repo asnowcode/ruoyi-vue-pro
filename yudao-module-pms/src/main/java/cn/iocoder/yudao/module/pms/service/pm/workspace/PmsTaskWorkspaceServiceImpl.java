@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.pms.service.pm.workspace;
 
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
@@ -222,6 +224,19 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
             case "file_added" -> "添加了附件"; case "file_removed" -> "移除了附件"; default -> code;
         };
     }
+    private Long managerId(Long userId, Long deptId) {
+        if (deptId == null) return null;
+        DeptRespDTO dept = depts.getDept(deptId);
+        if (dept == null) return null;
+        if (dept.getLeaderUserId() != null && !Objects.equals(dept.getLeaderUserId(), userId)) return dept.getLeaderUserId();
+        return list(depts.getParentDeptList(deptId)).stream().map(DeptRespDTO::getLeaderUserId)
+                .filter(id -> id != null && !Objects.equals(id, userId)).findFirst().orElse(null);
+    }
+    @Override public List<User> listUsers() {
+        check(getLoginUserId() != null, WORKSPACE_FORBIDDEN);
+        return list(users.getUserListByStatus(CommonStatusEnum.ENABLE.getStatus())).stream()
+                .map(u -> new User(u.getId(), u.getNickname(), u.getAvatar(), u.getDeptId(), managerId(u.getId(), u.getDeptId()))).toList();
+    }
     @Override public List<Project> listProjects(String keyword, String status) {
         Long actor = getLoginUserId(); check(actor != null, WORKSPACE_FORBIDDEN);
         boolean admin = permissionApi.hasAnyRoles(actor, "super_admin");
@@ -436,11 +451,11 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
         if (r.has("collaboratorIds")) {
             List<Long> cs = ids(r, "collaboratorIds", WORKSPACE_INVALID_ASSIGNEE);
             check(cs.stream().allMatch(user -> c.level(user) <= 4), WORKSPACE_INVALID_ASSIGNEE);
-            collaborators.delete(PmsWorkItemMemberDO::getWorkItemId, id);
+            collaborators.deletePhysically(id, null);
             for (Long user : cs) if (!Objects.equals(user, t.getAssigneeUserId())) {
                 PmsWorkItemMemberDO m = new PmsWorkItemMemberDO(); m.setProjectId(t.getProjectId()); m.setWorkItemId(id); m.setUserId(user); collaborators.insert(m);
             }
-        } else if (r.has("assigneeId")) collaborators.delete(new LambdaQueryWrapperX<PmsWorkItemMemberDO>().eq(PmsWorkItemMemberDO::getWorkItemId, id).eq(PmsWorkItemMemberDO::getUserId, t.getAssigneeUserId()));
+        } else if (r.has("assigneeId") && t.getAssigneeUserId() != null) collaborators.deletePhysically(id, t.getAssigneeUserId());
         save(t); recalculate(id); recalculate(t.getParentId()); activity(c, t, "task_updated", Map.of()); linkFiles(c, t, oldFiles); return result(task(id), c);
     }
     @Override public Task createSubtask(SubtaskCreate r) {

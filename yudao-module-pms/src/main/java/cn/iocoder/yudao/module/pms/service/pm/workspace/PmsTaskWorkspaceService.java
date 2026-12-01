@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 public interface PmsTaskWorkspaceService {
+    List<User> listUsers();
     List<Project> listProjects(String keyword, String status);
     ProjectDetail getProjectDetail(Long id);
     Project createProject(ProjectSave req);

@@ -18,6 +18,7 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 public class PmsTaskWorkspaceController {
     @Resource private PmsTaskWorkspaceService service;
 
+    @GetMapping("/user/list") public CommonResult<List<User>> users() { return success(service.listUsers()); }
     @GetMapping("/project/list") public CommonResult<List<Project>> projects(@RequestParam(required = false) String keyword, @RequestParam(required = false) String status) { return success(service.listProjects(keyword, status)); }
     @GetMapping("/project/detail") public CommonResult<ProjectDetail> project(@RequestParam Long id) { return success(service.getProjectDetail(id)); }
     @PostMapping("/project/create") public CommonResult<Project> createProject(@Valid @RequestBody ProjectSave r) { return success(service.createProject(r)); }

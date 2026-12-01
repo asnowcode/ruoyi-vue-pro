@@ -13,11 +13,20 @@ import cn.iocoder.yudao.module.pms.dal.dataobject.pm.workitem.PmsWorkItemDO;
 import cn.iocoder.yudao.module.pms.dal.mysql.pm.project.PmsProjectMapper;
 import cn.iocoder.yudao.module.pms.dal.mysql.pm.workitem.PmsWorkItemMapper;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
+import cn.iocoder.yudao.module.pms.dal.dataobject.pm.workitem.PmsWorkItemLabelDO;
+import cn.iocoder.yudao.module.pms.dal.dataobject.pm.workitem.PmsWorkItemStatusDO;
+import cn.iocoder.yudao.module.pms.dal.mysql.pm.workitem.PmsWorkItemLabelMapper;
+import cn.iocoder.yudao.module.pms.dal.mysql.pm.workitem.PmsWorkItemStatusMapper;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.util.stream.Stream;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -35,6 +44,9 @@ class PmsTaskWorkspaceServiceTest extends BaseDbUnitTest {
     @Resource private PmsTaskWorkspaceService service;
     @Resource private PmsWorkItemMapper tasks;
     @Resource private PmsProjectMapper projects;
+    @Resource private PmsWorkItemStatusMapper statuses;
+    @Resource private PmsWorkItemLabelMapper labels;
+    @Resource private javax.sql.DataSource dataSource;
     @MockitoBean private AdminUserApi users;
     @MockitoBean private DeptApi depts;
     @MockitoBean private PermissionApi permissions;
@@ -217,6 +229,178 @@ class PmsTaskWorkspaceServiceTest extends BaseDbUnitTest {
         Project updated = service.saveProjectMembers(new MembersSave(project.id(), List.of()));
         assertFalse(updated.members().stream().anyMatch(m -> m.userId() == 103));
         denied(WORKSPACE_FORBIDDEN, () -> service.getProjectDetail(project.id()));
+    }
+    @Test void enabledDirectoryUsesDepartmentLeadersAndNeverSelf() {
+        when(users.getUserListByStatus(0)).thenReturn(List.of(
+                new AdminUserRespDTO().setId(100L).setNickname("yudao").setAvatar("avatar").setDeptId(10L),
+                new AdminUserRespDTO().setId(103L).setNickname("yuanma").setDeptId(10L),
+                new AdminUserRespDTO().setId(104L).setNickname("test").setDeptId(20L),
+                new AdminUserRespDTO().setId(105L).setDeptId(30L), new AdminUserRespDTO().setId(106L)));
+        when(depts.getDept(10L)).thenReturn(new DeptRespDTO().setId(10L).setLeaderUserId(100L));
+        when(depts.getDept(20L)).thenReturn(new DeptRespDTO().setId(20L));
+        when(depts.getDept(30L)).thenReturn(new DeptRespDTO().setId(30L).setLeaderUserId(105L));
+        when(depts.getParentDeptList(10L)).thenReturn(List.of(
+                new DeptRespDTO().setId(9L).setLeaderUserId(100L), new DeptRespDTO().setId(8L),
+                new DeptRespDTO().setId(7L).setLeaderUserId(1L), new DeptRespDTO().setId(6L).setLeaderUserId(2L)));
+        when(depts.getParentDeptList(20L)).thenReturn(List.of(new DeptRespDTO().setId(9L).setLeaderUserId(100L)));
+        when(depts.getParentDeptList(30L)).thenReturn(List.of(new DeptRespDTO().setId(9L).setLeaderUserId(105L)));
+        List<User> directory = service.listUsers();
+        assertEquals(List.of(100L, 103L, 104L, 105L, 106L), directory.stream().map(User::id).toList());
+        assertEquals(new User(100L, "yudao", "avatar", 10L, 1L), directory.get(0));
+        assertEquals(100L, directory.get(1).managerId()); assertEquals(100L, directory.get(2).managerId());
+        assertNull(directory.get(3).managerId()); assertNull(directory.get(4).managerId());
+        verify(users).getUserListByStatus(0);
+        logout(); denied(WORKSPACE_FORBIDDEN, () -> service.listUsers());
+    }
+    @Test void facadeCreatesExactlyFiveWorkspaceStatuses() {
+        List<PmsWorkItemStatusDO> rows = statuses.selectList(PmsWorkItemStatusDO::getProjectId, project.id());
+        assertEquals(5, rows.size());
+        assertEquals(Set.of("BACKLOG", "TODO", "IN_PROGRESS", "REVIEW", "DONE"),
+                rows.stream().map(PmsWorkItemStatusDO::getSystemCode).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(1, rows.stream().filter(PmsWorkItemStatusDO::getDefaultStatus).count());
+    }
+    @Test void labelDirectoryOnlyIncludesSharedProjectZero() {
+        PmsWorkItemLabelDO shared = new PmsWorkItemLabelDO().setName("shared").setColor("blue").setProjectId(0L); labels.insert(shared);
+        labels.insert(new PmsWorkItemLabelDO().setName("private").setColor("red").setProjectId(project.id()));
+        assertEquals(List.of(new Label(shared.getId(), "shared", "blue")), service.listLabels());
+    }
+    @Test void collaboratorRemoveReaddRemoveSurvivesLegacyUniqueKey() {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("ALTER TABLE pms_work_item_member ADD CONSTRAINT workspace_member_legacy_key UNIQUE (tenant_id, project_id, work_item_id, user_id, deleted)");
+        try {
+            Task t = create(1L, "todo"), other = create(1L, "todo");
+            patch(other, "\"collaboratorIds\":[103]");
+            for (int cycle = 0; cycle < 3; cycle++) {
+                assertEquals(List.of(103L, 104L), patch(t, "\"collaboratorIds\":[103,104]").collaboratorIds());
+                assertTrue(patch(t, "\"collaboratorIds\":[]").collaboratorIds().isEmpty());
+            }
+            patch(t, "\"collaboratorIds\":[103,104]");
+            assertEquals(List.of(104L), patch(t, "\"assigneeId\":103").collaboratorIds());
+            patch(t, "\"assigneeId\":1"); patch(t, "\"collaboratorIds\":[103,104]");
+            assertEquals(List.of(104L), patch(t, "\"assigneeId\":103").collaboratorIds());
+            assertEquals(List.of(103L), patch(other, "\"title\":\"kept\"").collaboratorIds());
+            Task backlog = create(103L, "backlog"); patch(backlog, "\"collaboratorIds\":[104]");
+            assertEquals(List.of(104L), patch(backlog, "\"assigneeId\":null").collaboratorIds());
+        } finally { jdbc.execute("ALTER TABLE pms_work_item_member DROP CONSTRAINT workspace_member_legacy_key"); }
+    }
+    private void state(Task t, String value) {
+        PmsWorkItemStatusDO row = statuses.selectList(PmsWorkItemStatusDO::getProjectId, project.id()).stream()
+                .filter(s -> s.getSystemCode().equals(value.toUpperCase(Locale.ROOT))).findFirst().orElseThrow();
+        tasks.updateById(new PmsWorkItemDO().setId(t.id()).setStatusId(row.getId()).setStatus(row.getStatusType()));
+    }
+    @ParameterizedTest
+    @CsvSource({"backlog,100,", "backlog,,", "todo,100,", "todo,,assignFirst", "in_progress,100,", "in_progress,,assignFirst",
+            "review,103,", "review,100,assigneeLocked", "review,,assigneeLocked", "done,103,", "done,100,assigneeLocked", "done,,assigneeLocked"})
+    void assigneeChangeMatrix(String status, Long next, String error) {
+        Task t = create(103L, "backlog"); state(t, status);
+        if (error == null) assertEquals(next, patch(t, "\"assigneeId\":" + next).assigneeId());
+        else assertEquals("task.reasons." + error, assertThrows(ServiceException.class, () -> patch(t, "\"assigneeId\":" + next)).getMessage());
+    }
+    @ParameterizedTest @ValueSource(strings = {"backlog", "todo", "in_progress", "review", "done"})
+    void subtaskCannotBeUnassigned(String status) {
+        Task step = child(create(1L, "todo"), 103, true); state(step, status);
+        denied(WORKSPACE_INVALID_ASSIGNEE, () -> patch(step, "\"assigneeId\":null"));
+    }
+    private static Stream<Arguments> transitionCases() {
+        Map<String, String> from = Map.of("accept", "backlog", "start", "todo", "updateProgress", "in_progress",
+                "submitReview", "in_progress", "approve", "review", "reject", "review");
+        return Stream.of("backlog", "todo", "in_progress", "review", "done").flatMap(status -> from.entrySet().stream()
+                .map(e -> Arguments.of(status, e.getKey(), status.equals(e.getValue()))));
+    }
+    @ParameterizedTest @MethodSource("transitionCases")
+    void transitionStateMatrix(String status, String action, boolean allowed) {
+        Task t = create(1L, "todo"); state(t, status);
+        if (Set.of("approve", "reject").contains(action)) login(100);
+        Transition request = new Transition(t.id(), action, json("{\"progress\":50,\"reason\":\" repair \"}"));
+        if (!allowed) { denied(WORKSPACE_INVALID_STATE, () -> service.transitionTask(request)); return; }
+        Task updated = service.transitionTask(request);
+        switch (action) {
+            case "accept" -> { assertEquals("todo", updated.status()); assertNotNull(updated.acceptedAt()); }
+            case "start" -> { assertEquals("in_progress", updated.status()); assertEquals(10, updated.progress()); assertNotNull(updated.actualStartTime()); assertEquals(java.time.LocalDate.now().toString(), updated.startDate()); }
+            case "updateProgress" -> { assertEquals("in_progress", updated.status()); assertEquals(50, updated.progress()); }
+            case "submitReview" -> { assertEquals("review", updated.status()); assertEquals(100, updated.progress()); }
+            case "approve" -> { assertEquals("done", updated.status()); assertNotNull(updated.completedAt()); }
+            case "reject" -> { assertEquals("in_progress", updated.status()); assertEquals(80, updated.progress()); assertEquals("repair", updated.returnReason()); }
+        }
+    }
+    @ParameterizedTest @ValueSource(strings = {"null", "0", "100", "-1", "1.5", "\"50\"", "2147483648"})
+    void progressMustBeIntegerOneThroughNinetyNine(String progress) {
+        Task t = workBy103(); denied(WORKSPACE_INVALID_PROGRESS,
+                () -> service.transitionTask(new Transition(t.id(), "updateProgress", json("{\"progress\":" + progress + "}"))));
+    }
+    @ParameterizedTest @ValueSource(ints = {1, 99})
+    void progressAcceptsBounds(int progress) {
+        Task t = workBy103(); assertEquals(progress, service.transitionTask(new Transition(t.id(), "updateProgress", json("{\"progress\":" + progress + "}"))).progress());
+    }
+    @Test void startPreservesHigherProgressAndExistingDate() {
+        Task t = create(1L, "todo"); patch(t, "\"startDate\":\"2026-01-01\"");
+        tasks.updateById(new PmsWorkItemDO().setId(t.id()).setProgress(42));
+        Task started = action(t, "start"); assertEquals(42, started.progress()); assertEquals("2026-01-01", started.startDate());
+    }
+    @Test void datesValidateOnCreateAndPartialUpdateAndStayLockedAfterStart() {
+        TaskCreate r = req(); r.setStartDate("2026-12-10"); r.setDueDate("2026-12-01");
+        denied(WORKSPACE_INVALID_DATE_RANGE, () -> service.createTask(r));
+        Task t = create(1L, "todo"); patch(t, "\"startDate\":\"2026-12-01\",\"dueDate\":\"2026-12-10\"");
+        denied(WORKSPACE_INVALID_DATE_RANGE, () -> patch(t, "\"dueDate\":\"2026-11-30\""));
+        denied(WORKSPACE_INVALID_DATE_RANGE, () -> patch(t, "\"startDate\":\"2026-12-11\""));
+        action(t, "start"); assertNotNull(patch(t, "\"startDate\":\"2026-12-01\""));
+        denied(WORKSPACE_START_DATE_LOCKED, () -> patch(t, "\"startDate\":null"));
+        state(t, "todo"); denied(WORKSPACE_START_DATE_LOCKED, () -> patch(t, "\"startDate\":\"2026-12-02\""));
+    }
+    @ParameterizedTest @ValueSource(strings = {"isMilestone", "requiresApprovalFlag"})
+    void clearingApprovalFlagsRequiresManager(String flag) {
+        login(103); Task parent = create(103L, "todo");
+        Task step = service.createSubtask(new SubtaskCreate(parent.id(), "gate", 103L, flag.equals("isMilestone"), flag.equals("requiresApprovalFlag")));
+        denied(WORKSPACE_APPROVAL_FLAG_MANAGER_ONLY, () -> patch(step, "\"" + flag + "\":false"));
+        login(1); assertNotNull(patch(step, "\"" + flag + "\":false"));
+    }
+    @Test void approvalRoutingCannotFlipWithChildrenAndPersonalDeleteCannotOrphanChildren() {
+        Task parent = create(1L, "todo"), workflow = child(parent, 1, true), leaf = child(workflow, 1, true);
+        denied(WORKSPACE_ROUTING_LOCKED, () -> patch(workflow, "\"requiresApprovalFlag\":false"));
+        Task personal = child(parent, 1, false);
+        tasks.updateById(new PmsWorkItemDO().setId(leaf.id()).setParentId(personal.id()));
+        denied(WORKSPACE_ROUTING_LOCKED, () -> service.deleteSubtask(personal.id())); assertNotNull(tasks.selectById(leaf.id()));
+    }
+    @Test void adoptionOnlyClaimsUnassignedOpenActiveDirectChildren() {
+        TaskCreate r = req(); r.setSubtasks(List.of(json("\"open\""), json("\"done\""), json("\"archived\""), json("{\"title\":\"claimed\",\"assigneeId\":100}")));
+        TaskCreated created = service.createTask(r); Task open = created.subtasks().get(0), done = created.subtasks().get(1), archived = created.subtasks().get(2), claimed = created.subtasks().get(3);
+        state(done, "done"); tasks.updateById(new PmsWorkItemDO().setId(archived.id()).setArchivedOwnerId(1L));
+        patch(created.task(), "\"assigneeId\":103");
+        assertEquals(103L, tasks.selectById(open.id()).getAssigneeUserId()); assertNull(tasks.selectById(done.id()).getAssigneeUserId());
+        assertNull(tasks.selectById(archived.id()).getAssigneeUserId()); assertEquals(100L, tasks.selectById(claimed.id()).getAssigneeUserId());
+        assertEquals("backlog", service.getProjectDetail(project.id()).tasks().stream().filter(t -> t.id().equals(open.id())).findFirst().orElseThrow().status());
+    }
+    @Test void commentGuardsRejectBlankForeignParentAndArchivedSteps() {
+        Task parent = create(1L, "todo"), other = create(1L, "todo"), step = child(parent, 1, false);
+        Comment comment = service.createComment(new CommentCreate(parent.id(), null, "root"));
+        denied(WORKSPACE_COMMENT_REQUIRED, () -> service.createComment(new CommentCreate(parent.id(), null, "  ")));
+        denied(WORKSPACE_COMMENT_NOT_FOUND, () -> service.createComment(new CommentCreate(other.id(), comment.id(), "reply")));
+        denied(WORKSPACE_COMMENT_NOT_FOUND, () -> service.createComment(new CommentCreate(parent.id(), Long.MAX_VALUE, "reply")));
+        tasks.updateById(new PmsWorkItemDO().setId(step.id()).setArchivedOwnerId(1L));
+        denied(WORKSPACE_ARCHIVED_SUBTASK, () -> service.createComment(new CommentCreate(step.id(), null, "archived")));
+    }
+    @ParameterizedTest @ValueSource(strings = {"backlog", "todo", "in_progress", "review", "done"})
+    void personalToggleRequiresOpenParent(String status) {
+        Task parent = create(1L, "todo"), step = child(parent, 1, false); state(parent, status);
+        if (Set.of("todo", "in_progress").contains(status)) {
+            Task done = service.toggleSubtask(new Toggle(step.id(), true)); assertEquals("done", done.status()); assertEquals(100, done.progress());
+            assertEquals("todo", service.toggleSubtask(new Toggle(step.id(), false)).status());
+        } else denied(WORKSPACE_SUBTASKS_LOCKED, () -> service.toggleSubtask(new Toggle(step.id(), true)));
+    }
+    @Test void todoCreationRequiresSelfAssignmentAndCreateTimeChildrenRespectCap() {
+        TaskCreate r = req(); r.setStatus("todo"); r.setAssigneeId(103L);
+        denied(WORKSPACE_SELF_ASSIGN_TODO, () -> service.createTask(r)); r.setAssigneeId(null);
+        denied(WORKSPACE_SELF_ASSIGN_TODO, () -> service.createTask(r)); r.setAssigneeId(1L);
+        r.setSubtasks(java.util.stream.IntStream.range(0, 101).mapToObj(i -> json("\"step\"")).toList());
+        denied(WORKSPACE_SUBTASK_LIMIT_REACHED, () -> service.createTask(r));
+    }
+    @Test void updatingFileLinksKeepsOwnLinkButRejectsAnotherTasksLink() {
+        FileDO f = FileDO.builder().id(77L).url("http://files/unique.pdf").name("Report.pdf").type("application/pdf").size(42L).build();
+        when(files.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(f));
+        Task first = create(1L, "todo"), second = create(1L, "todo");
+        assertEquals(List.of(f.getUrl()), patch(first, "\"fileUrls\":[\"" + f.getUrl() + "\"]").fileUrls());
+        assertNotNull(patch(first, "\"fileUrls\":[\"" + f.getUrl() + "\"]"));
+        denied(WORKSPACE_FILE_ALREADY_LINKED, () -> patch(second, "\"fileUrls\":[\"" + f.getUrl() + "\"]"));
     }
     @Test void invalidInputCannotPartiallyCreateTasks() {
         TaskCreate r = req(); r.setSubtasks(List.of(json("{}"))); denied(WORKSPACE_INVALID_SUBTASKS, () -> service.createTask(r)); assertEquals(0, tasks.selectCount());
