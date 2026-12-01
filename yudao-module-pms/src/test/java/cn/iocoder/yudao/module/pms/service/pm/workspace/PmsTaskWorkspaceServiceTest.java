@@ -210,6 +210,7 @@ class PmsTaskWorkspaceServiceTest extends BaseDbUnitTest {
         tasks.updateById(new PmsWorkItemDO().setId(parent.id()).setFileUrls(List.of("http://files/a.txt", "http://files/b.txt")));
         List<ProjectFile> fallback = service.listProjectFiles(project.id()); assertEquals(2, fallback.size());
         assertEquals("a.txt", fallback.get(0).name()); assertNotEquals(fallback.get(0).id(), fallback.get(1).id());
+        login(1); assertEquals("Renamed", patch(parent, "\"title\":\"Renamed\"").title());
     }
     @Test void projectManagerMayRemoveThemself() {
         service.saveProjectMembers(new MembersSave(project.id(), List.of(new Member(103L, 2)))); login(103);

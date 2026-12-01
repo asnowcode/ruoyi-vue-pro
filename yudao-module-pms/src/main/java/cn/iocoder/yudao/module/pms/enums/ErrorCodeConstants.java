@@ -112,7 +112,7 @@ public interface ErrorCodeConstants {
     ErrorCode KNOWLEDGE_LIBRARY_TEMPLATE_NAME_DUPLICATE = new ErrorCode(1_053_130_087, "知识库模板名称已存在");
 
     // Task workspace: reason keys are part of the frontend contract.
-    ErrorCode WORKSPACE_FORBIDDEN = new ErrorCode(1_053_120_000, "forbidden");
+    ErrorCode WORKSPACE_FORBIDDEN = new ErrorCode(1_053_120_000, "task.reasons.forbidden");
     ErrorCode WORKSPACE_PROJECT_NOT_FOUND = new ErrorCode(1_053_120_001, "task.reasons.projectNotFound");
     ErrorCode WORKSPACE_TASK_NOT_FOUND = new ErrorCode(1_053_120_002, "task.reasons.taskNotFound");
     ErrorCode WORKSPACE_USER_NOT_FOUND = new ErrorCode(1_053_120_003, "task.reasons.userNotFound");

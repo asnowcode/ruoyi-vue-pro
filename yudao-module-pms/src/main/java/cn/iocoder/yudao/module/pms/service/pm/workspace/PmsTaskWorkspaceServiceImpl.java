@@ -401,7 +401,7 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
         String priority = r.has("priority") ? textField(r, "priority", WORKSPACE_INVALID_PRIORITY) : PRIORITIES.entrySet().stream().filter(e -> e.getValue().equals(t.getPriority())).map(Map.Entry::getKey).findFirst().orElse("low");
         if (r.has("labelIds")) t.setLabelIds(ids(r, "labelIds", WORKSPACE_INVALID_LABEL));
         if (r.has("fileUrls")) t.setFileUrls(urls(r));
-        validateFields(t.getName(), priority, list(t.getLabelIds()), list(t.getFileUrls()), id); t.setPriority(PRIORITIES.get(priority));
+        validateFields(t.getName(), priority, r.has("labelIds") ? list(t.getLabelIds()) : List.of(), r.has("fileUrls") ? list(t.getFileUrls()) : List.of(), id); t.setPriority(PRIORITIES.get(priority));
         if (r.has("startDate")) {
             LocalDateTime next = r.get("startDate").isNull() ? null : parseDate(textField(r, "startDate", WORKSPACE_INVALID_DATE_RANGE));
             check(Objects.equals(next, t.getStartTime()) || (t.getActualStartTime() == null && Set.of("backlog", "todo").contains(oldState)), WORKSPACE_START_DATE_LOCKED); t.setStartTime(next);
