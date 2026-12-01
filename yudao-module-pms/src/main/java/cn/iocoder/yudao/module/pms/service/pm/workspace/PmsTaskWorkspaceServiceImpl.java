@@ -451,7 +451,7 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
         check(!(oldMilestone && !Boolean.TRUE.equals(t.getIsMilestone()) || oldFlag && !Boolean.TRUE.equals(t.getRequiresApproval())) || c.manager(), WORKSPACE_APPROVAL_FLAG_MANAGER_ONLY);
         if (t.getParentId() != null && !approval(t)) check(Objects.equals(creator(t), task(t.getParentId()).getAssigneeUserId()), WORKSPACE_ROUTING_LOCKED);
         if (approval(t) != oldApproval) {
-            check(Set.of("backlog", "todo").contains(oldState) && tasks.selectCount(PmsWorkItemDO::getParentId, id) == 0, WORKSPACE_ROUTING_LOCKED); entry(t, c);
+            check(Set.of("backlog", "todo").contains(oldState) && tasks.selectCount(new LambdaQueryWrapperX<PmsWorkItemDO>().eq(PmsWorkItemDO::getParentId, id).eq(PmsWorkItemDO::getLifecycleStatus, 1)) == 0, WORKSPACE_ROUTING_LOCKED); entry(t, c);
         }
         if (approval(t) && !Objects.equals(oldAssignee, t.getAssigneeUserId()) && Set.of("backlog", "todo").contains(oldState)) entry(t, c);
         for (PmsWorkItemDO child : children(projectTasks(t.getProjectId()), id)) {
@@ -469,7 +469,7 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
                 PmsWorkItemMemberDO m = new PmsWorkItemMemberDO(); m.setProjectId(t.getProjectId()); m.setWorkItemId(id); m.setUserId(user); collaborators.insert(m);
             }
         } else if (r.has("assigneeId") && t.getAssigneeUserId() != null) collaborators.deletePhysically(id, t.getAssigneeUserId());
-        save(t); recalculate(id); recalculate(t.getParentId()); activity(c, t, "task_updated", Map.of()); linkFiles(c, t, oldFiles); return result(task(id), c);
+        save(t); recalculate(id); activity(c, t, "task_updated", Map.of()); linkFiles(c, t, oldFiles); return result(task(id), c);
     }
     @Override public void recycleTask(Long id) {
         PmsWorkItemDO t = task(id); Context c = context(t.getProjectId(), true); t = task(id); check(c.manager(), WORKSPACE_FORBIDDEN);
@@ -486,7 +486,9 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
         for (Long target : seen) tasks.updateLifecycleStatusById(target, PmsWorkItemLifecycleStatusEnum.RECYCLED.getStatus(), null, now);
         // A corrupt cycle can put the parent in the recycled subtree too.
         if (t.getParentId() != null && !seen.contains(t.getParentId())) recalculate(t.getParentId());
-        activity(c, null, "task_deleted", Map.of("code", c.project.getCode() + "-" + t.getSerialNumber(), "title", t.getName(), "descendantCount", seen.size() - 1));
+        // Every member sees the project feed, but visible() may hide nested task titles from them.
+        activity(c, null, "task_deleted", Map.of("code", c.project.getCode() + "-" + t.getSerialNumber(),
+                "title", t.getParentId() == null ? t.getName() : "", "descendantCount", seen.size() - 1));
     }
     @Override public Task createSubtask(SubtaskCreate r) {
         PmsWorkItemDO parent = task(r.parentId()); Context c = context(parent.getProjectId(), true); parent = task(r.parentId()); view(parent, c);

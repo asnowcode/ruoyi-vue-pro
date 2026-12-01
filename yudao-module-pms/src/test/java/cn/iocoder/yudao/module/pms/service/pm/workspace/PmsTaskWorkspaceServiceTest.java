@@ -224,6 +224,9 @@ class PmsTaskWorkspaceServiceTest extends BaseDbUnitTest {
         List<Activity> deleted = service.listActivities(project.id(), null).stream().filter(a -> a.actionCode().equals("task_deleted")).toList();
         assertEquals(1, deleted.size()); assertNull(deleted.get(0).taskId());
         assertEquals(Map.of("code", root.code(), "title", root.title(), "descendantCount", 1), deleted.get(0).actionParams());
+        Task nested = child(create(1L, "todo"), 1, true); service.recycleTask(nested.id());
+        assertTrue(service.listActivities(project.id(), null).stream().anyMatch(a -> a.actionCode().equals("task_deleted")
+                && a.actionParams().equals(Map.of("code", nested.code(), "title", "", "descendantCount", 0))));
     }
     @Test void recycleFreesAttachmentsWithoutErasingTheirMetadata() {
         FileDO f = FileDO.builder().id(77L).url("http://files/recycled.pdf").name("Report.pdf").build();
@@ -472,6 +475,7 @@ class PmsTaskWorkspaceServiceTest extends BaseDbUnitTest {
     @Test void approvalRoutingCannotFlipWithChildrenAndPersonalDeleteCannotOrphanChildren() {
         Task parent = create(1L, "todo"), workflow = child(parent, 1, true), leaf = child(workflow, 1, true);
         denied(WORKSPACE_ROUTING_LOCKED, () -> patch(workflow, "\"requiresApprovalFlag\":false"));
+        service.recycleTask(leaf.id()); assertNotNull(patch(workflow, "\"requiresApprovalFlag\":false"));
         Task personal = child(parent, 1, false);
         tasks.updateById(new PmsWorkItemDO().setId(leaf.id()).setParentId(personal.id()));
         denied(WORKSPACE_ROUTING_LOCKED, () -> service.deleteSubtask(personal.id())); assertNotNull(tasks.selectById(leaf.id()));
