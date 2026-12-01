@@ -28,6 +28,7 @@ public class PmsTaskWorkspaceController {
     @GetMapping("/task/list") public CommonResult<List<Task>> tasks(@Valid TaskQuery q) { return success(service.getTaskList(q)); }
     @PostMapping("/task/create") public CommonResult<TaskCreated> createTask(@Valid @RequestBody TaskCreate r) { return success(service.createTask(r)); }
     @PutMapping("/task/update") public CommonResult<Task> updateTask(@RequestBody JsonNode r) { return success(service.updateTask(r)); }
+    @PutMapping("/task/recycle") public CommonResult<Boolean> recycleTask(@RequestParam Long id) { service.recycleTask(id); return success(true); }
     @PostMapping("/task/create-subtask") public CommonResult<Task> createSubtask(@Valid @RequestBody SubtaskCreate r) { return success(service.createSubtask(r)); }
     @DeleteMapping("/task/delete-subtask") public CommonResult<Boolean> deleteSubtask(@RequestParam Long id) { service.deleteSubtask(id); return success(true); }
     @PutMapping("/task/toggle-subtask") public CommonResult<Task> toggle(@Valid @RequestBody Toggle r) { return success(service.toggleSubtask(r)); }

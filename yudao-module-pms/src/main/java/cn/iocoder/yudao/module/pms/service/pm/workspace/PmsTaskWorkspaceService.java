@@ -16,6 +16,7 @@ public interface PmsTaskWorkspaceService {
     List<Task> getTaskList(TaskQuery query);
     TaskCreated createTask(TaskCreate req);
     Task updateTask(JsonNode req);
+    void recycleTask(Long id);
     Task createSubtask(SubtaskCreate req);
     void deleteSubtask(Long id);
     Task toggleSubtask(Toggle req);

@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.pms.dal.mysql.pm.workitem.*;
 import cn.iocoder.yudao.module.pms.dal.mysql.pm.workspace.PmsTaskDraftMapper;
 import cn.iocoder.yudao.module.pms.enums.pm.project.PmsProjectHealthStatusEnum;
 import cn.iocoder.yudao.module.pms.enums.pm.workitem.PmsTaskWorkspaceStatusEnum;
+import cn.iocoder.yudao.module.pms.enums.pm.workitem.PmsWorkItemLifecycleStatusEnum;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -52,7 +53,8 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
     @Resource private PermissionApi permissionApi;
     @Resource private FileMapper files;
 
-    private static final int MAX_DEPTH = 3, MAX_CHILDREN = 100;
+    // TODO: Read the depth limit from infra_config key pms.task.max_depth.
+    private static final int MAX_DEPTH = 10, MAX_CHILDREN = 100;
     private static final Map<String, Integer> PRIORITIES = Map.of("low", 1, "medium", 2, "high", 3, "urgent", 4);
     private record Rule(String from, String to, boolean reviewer, String activity, Consumer<PmsWorkItemDO> effect) {}
     private static final Map<String, Rule> TRANSITIONS = Map.of(
@@ -182,8 +184,18 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
         Set<Long> seen = new HashSet<>();
         while (parentId != null && seen.add(parentId)) {
             PmsWorkItemDO p = task(parentId); List<PmsWorkItemDO> cs = children(projectTasks(p.getProjectId()), parentId);
-            if (!cs.isEmpty()) { p.setProgress((int) Math.round(cs.stream().filter(c -> "done".equals(state(c))).count() * 100.0 / cs.size())); save(p); }
-            parentId = p.getParentId();
+            if (cs.isEmpty()) {
+                p.setProgress(switch (state(p)) {
+                    case "backlog", "todo" -> 0;
+                    case "in_progress" -> n(p.getProgress()) <= 0 ? 10 : Math.min(99, n(p.getProgress()));
+                    default -> 100;
+                });
+            } else {
+                boolean allDone = cs.stream().allMatch(c -> "done".equals(state(c)));
+                int average = (int) Math.round(cs.stream().mapToInt(c -> "done".equals(state(c)) ? 100 : Math.max(0, Math.min(100, n(c.getProgress())))).average().orElse(0));
+                p.setProgress(allDone ? 100 : Math.min(99, average));
+            }
+            save(p); parentId = p.getParentId();
         }
     }
     private Task taskVO(PmsWorkItemDO t, List<PmsWorkItemDO> all, PmsProjectDO p) {
@@ -218,7 +230,7 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
     private static String activityText(String code) {
         return switch (code) {
             case "project_created" -> "创建了项目"; case "members_updated" -> "更新了项目成员"; case "project_updated" -> "更新了项目";
-            case "task_created" -> "创建了任务"; case "task_updated" -> "更新了任务"; case "accepted" -> "签收了任务";
+            case "task_created" -> "创建了任务"; case "task_updated" -> "更新了任务"; case "task_deleted" -> "删除了任务"; case "accepted" -> "签收了任务";
             case "started" -> "开始了任务"; case "progress_updated" -> "更新了进度"; case "submitted" -> "提交了验收";
             case "approved" -> "验收通过"; case "rejected" -> "退回了任务"; case "subtask_created" -> "创建了子任务";
             case "subtask_deleted" -> "删除了子任务"; case "subtask_toggled" -> "更新了子任务"; case "comment_added" -> "添加了评论";
@@ -347,7 +359,7 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
         check(urls != null && urls.stream().allMatch(u -> u != null && !u.isBlank()), WORKSPACE_FILE_NOT_FOUND);
         if (!urls.isEmpty()) {
             Set<String> found = fileMetadata(urls).keySet(); check(found.containsAll(urls), WORKSPACE_FILE_NOT_FOUND);
-            check(tasks.selectList().stream().filter(t -> !Objects.equals(t.getId(), taskId)).noneMatch(t -> list(t.getFileUrls()).stream().anyMatch(urls::contains)), WORKSPACE_FILE_ALREADY_LINKED);
+            check(tasks.selectList(PmsWorkItemDO::getLifecycleStatus, 1).stream().filter(t -> !Objects.equals(t.getId(), taskId)).noneMatch(t -> list(t.getFileUrls()).stream().anyMatch(urls::contains)), WORKSPACE_FILE_ALREADY_LINKED);
         }
     }
     private PmsWorkItemDO newTask(Context c, PmsWorkItemDO parent, String title, Long assignee, boolean milestone, boolean flag) {
@@ -459,6 +471,23 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
         } else if (r.has("assigneeId") && t.getAssigneeUserId() != null) collaborators.deletePhysically(id, t.getAssigneeUserId());
         save(t); recalculate(id); recalculate(t.getParentId()); activity(c, t, "task_updated", Map.of()); linkFiles(c, t, oldFiles); return result(task(id), c);
     }
+    @Override public void recycleTask(Long id) {
+        PmsWorkItemDO t = task(id); Context c = context(t.getProjectId(), true); t = task(id); check(c.manager(), WORKSPACE_FORBIDDEN);
+        List<PmsWorkItemDO> all = tasks.selectList(new LambdaQueryWrapperX<PmsWorkItemDO>().eq(PmsWorkItemDO::getProjectId, t.getProjectId())
+                .eq(PmsWorkItemDO::getLifecycleStatus, 1));
+        Map<Long, List<Long>> descendants = new HashMap<>();
+        for (PmsWorkItemDO item : all) descendants.computeIfAbsent(item.getParentId(), key -> new ArrayList<>()).add(item.getId());
+        Set<Long> seen = new HashSet<>(); Deque<Long> pending = new ArrayDeque<>(); pending.add(id);
+        while (!pending.isEmpty()) {
+            Long current = pending.removeFirst(); if (!seen.add(current)) continue;
+            pending.addAll(descendants.getOrDefault(current, List.of()));
+        }
+        LocalDateTime now = LocalDateTime.now();
+        for (Long target : seen) tasks.updateLifecycleStatusById(target, PmsWorkItemLifecycleStatusEnum.RECYCLED.getStatus(), null, now);
+        // A corrupt cycle can put the parent in the recycled subtree too.
+        if (t.getParentId() != null && !seen.contains(t.getParentId())) recalculate(t.getParentId());
+        activity(c, null, "task_deleted", Map.of("code", c.project.getCode() + "-" + t.getSerialNumber(), "title", t.getName(), "descendantCount", seen.size() - 1));
+    }
     @Override public Task createSubtask(SubtaskCreate r) {
         PmsWorkItemDO parent = task(r.parentId()); Context c = context(parent.getProjectId(), true); parent = task(r.parentId()); view(parent, c);
         check(depth(parent) < MAX_DEPTH, WORKSPACE_MAX_DEPTH_REACHED);
@@ -487,7 +516,10 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
         if (!rule.reviewer) {
             check(t.getAssigneeUserId() != null, WORKSPACE_ASSIGN_FIRST); check(Objects.equals(c.actor, t.getAssigneeUserId()) && c.writer(), WORKSPACE_ASSIGNEE_ONLY);
         } else {
-            check(t.getAssigneeUserId() != null && !Objects.equals(c.actor, t.getAssigneeUserId()) && (c.manager() || (Objects.equals(c.actor, creator(t)) && c.writer())), WORKSPACE_REVIEWER_ONLY);
+            boolean selfActor = Objects.equals(c.actor, t.getAssigneeUserId()), selfAssigned = Objects.equals(creator(t), t.getAssigneeUserId());
+            check(t.getAssigneeUserId() != null && (selfActor
+                    ? selfAssigned && (c.manager() || (t.getParentId() != null && c.writer()))
+                    : c.manager() || (Objects.equals(c.actor, creator(t)) && c.writer())), WORKSPACE_REVIEWER_ONLY);
         }
         List<PmsWorkItemDO> cs = children(projectTasks(t.getProjectId()), t.getId());
         if ("submitReview".equals(r.action())) check(cs.stream().allMatch(ch -> "done".equals(state(ch))), WORKSPACE_UNFINISHED_SUBTASKS_BLOCKED);

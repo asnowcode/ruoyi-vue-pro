@@ -113,9 +113,24 @@ class PmsTaskWorkspaceServiceTest extends BaseDbUnitTest {
         service.toggleSubtask(new Toggle(step.id(), true)); assertEquals(100, tasks.selectById(parent.id()).getProgress());
         assertEquals("review", action(parent, "submitReview").status());
     }
-    @Test void assigneeCannotApproveOwnWorkEvenWhenAdmin() {
-        login(100); Task t = create(100L, "todo"); t = action(t, "start"); Task review = action(t, "submitReview");
-        denied(WORKSPACE_REVIEWER_ONLY, () -> action(review, "approve")); login(1); Task done = action(review, "approve"); assertNotNull(done.completedAt());
+    @ParameterizedTest
+    @CsvSource({"1,103,103,false,false", "1,100,100,false,false", "103,103,103,false,false", "103,103,103,true,true",
+            "1,1,1,false,true", "100,100,100,false,true", "103,100,103,false,true", "103,100,1,false,true",
+            "1,103,104,false,false", "1,103,100,false,true", "1,,100,false,false"})
+    void reviewPermissionMatrix(long creator, Long assignee, long actor, boolean nested, boolean allowed) {
+        login(creator); Task t = nested ? child(create(creator, "todo"), assignee, true) : create(assignee, "backlog");
+        login(actor);
+        for (String action : List.of("approve", "reject")) {
+            state(t, "review"); tasks.updateById(new PmsWorkItemDO().setId(t.id()).setProgress(100));
+            Transition request = new Transition(t.id(), action, json("{\"reason\":\"repair\"}"));
+            if (allowed) assertEquals(action.equals("approve") ? "done" : "in_progress", service.transitionTask(request).status());
+            else denied(WORKSPACE_REVIEWER_ONLY, () -> service.transitionTask(request));
+        }
+    }
+    @Test void demotedCreatorCannotReviewDelegatedTask() {
+        login(103); Task t = create(100L, "backlog"); state(t, "review"); login(1);
+        service.saveProjectMembers(new MembersSave(project.id(), List.of(new Member(103L, 4)))); login(103);
+        denied(WORKSPACE_REVIEWER_ONLY, () -> action(t, "approve"));
     }
     @Test void rejectNeedsReasonAndIncrementsReturnCount() {
         Task review = action(workBy103(), "submitReview"); login(100);
@@ -123,6 +138,33 @@ class PmsTaskWorkspaceServiceTest extends BaseDbUnitTest {
         denied(WORKSPACE_REASON_REQUIRED, () -> service.transitionTask(new Transition(review.id(), "reject", json("{\"reason\":\"  \"}"))));
         Task rejected = service.transitionTask(new Transition(review.id(), "reject", json("{\"reason\":\" repair \"}")));
         assertEquals(1, rejected.returnCount()); assertEquals("repair", rejected.returnReason()); assertEquals(80, rejected.progress()); assertEquals("in_progress", rejected.status());
+    }
+    @Test void childProgressRollsUpAsEqualWeightAverage() {
+        Task parent = create(1L, "todo"), first = child(parent, 1, true);
+        for (int i = 0; i < 4; i++) child(parent, 1, true);
+        action(first, "start"); service.transitionTask(new Transition(first.id(), "updateProgress", json("{\"progress\":26}")));
+        assertEquals(5, tasks.selectById(parent.id()).getProgress());
+    }
+    @Test void allReviewChildrenAreCappedAtNinetyNine() {
+        Task parent = create(1L, "todo"), first = child(parent, 1, true), second = child(parent, 1, true);
+        action(first, "start"); action(first, "submitReview"); action(second, "start"); action(second, "submitReview");
+        assertEquals(99, tasks.selectById(parent.id()).getProgress());
+    }
+    @Test void allDoneChildrenReachOneHundred() {
+        Task parent = create(1L, "todo"), first = child(parent, 1, false), second = child(parent, 1, false);
+        service.toggleSubtask(new Toggle(first.id(), true)); service.toggleSubtask(new Toggle(second.id(), true));
+        assertEquals(100, tasks.selectById(parent.id()).getProgress());
+    }
+    @Test void doneChildWithStaleZeroProgressCountsAsOneHundred() {
+        Task parent = create(1L, "todo"), first = child(parent, 1, false), second = child(parent, 1, false);
+        state(first, "done"); service.toggleSubtask(new Toggle(second.id(), false));
+        assertEquals(0, tasks.selectById(first.id()).getProgress()); assertEquals(50, tasks.selectById(parent.id()).getProgress());
+    }
+    @ParameterizedTest @CsvSource({"-10,0", "150,50"})
+    void childProgressIsClampedBeforeAveraging(int progress, int expected) {
+        Task parent = create(1L, "todo"), first = child(parent, 1, true); child(parent, 1, false);
+        tasks.updateById(new PmsWorkItemDO().setId(first.id()).setProgress(progress));
+        assertEquals(expected, patch(parent, "\"title\":\"Recalculate\"").progress());
     }
     @Test void rejectionProgressSurvivesCompletedChildrenAndSubsequentReads() {
         Task parent = workBy103(); Task step = child(parent, 103, false);
@@ -137,11 +179,71 @@ class PmsTaskWorkspaceServiceTest extends BaseDbUnitTest {
                 .filter(t -> t.id().equals(parent.id())).findFirst().orElseThrow().progress());
         login(103); assertEquals(100, action(rejected, "submitReview").progress());
     }
-    @Test void depthThreeAndCycleAreRejected() {
-        Task root = create(1L, "todo"); Task second = child(root, 1, true); Task third = child(second, 1, true);
-        denied(WORKSPACE_MAX_DEPTH_REACHED, () -> child(third, 1, true));
+    @Test void depthTenAllowedAndEleventhRejected() {
+        Task root = create(1L, "todo"), last = root;
+        for (int depth = 2; depth <= 10; depth++) last = child(last, 1, true);
+        Task tenth = last; denied(WORKSPACE_MAX_DEPTH_REACHED, () -> child(tenth, 1, true));
+        action(tenth, "start");
+        assertEquals(10, tasks.selectCount());
+        assertTrue(service.getProjectDetail(project.id()).tasks().stream().allMatch(t -> t.progress() == 10));
+    }
+    @Test void cyclicAncestorsRejectFurtherSplitting() {
+        Task root = create(1L, "todo"), second = child(root, 1, true);
         tasks.updateById(new PmsWorkItemDO().setId(root.id()).setParentId(second.id()));
         denied(WORKSPACE_MAX_DEPTH_REACHED, () -> child(root, 1, true));
+    }
+    @ParameterizedTest @ValueSource(longs = {103, 104})
+    void recycleRequiresProjectManager(long actor) {
+        Task t = create(103L, "backlog"); login(actor);
+        denied(WORKSPACE_FORBIDDEN, () -> service.recycleTask(t.id()));
+        assertEquals(1, tasks.selectById(t.id()).getLifecycleStatus());
+    }
+    @ParameterizedTest @ValueSource(longs = {1, 100, 103, 200})
+    void projectOwnerLeadAdminAndSuperAdminCanRecycle(long actor) {
+        Task t = create(1L, "todo");
+        if (actor == 103) service.saveProjectMembers(new MembersSave(project.id(), List.of(new Member(103L, 2))));
+        if (actor == 200) when(permissions.hasAnyRoles(200L, "super_admin")).thenReturn(true);
+        login(actor); service.recycleTask(t.id()); assertEquals(3, tasks.selectById(t.id()).getLifecycleStatus());
+    }
+    @Test void recycleRetainsEntireSubtreeIncludingArchivedPersonalSteps() {
+        login(103); Task root = create(103L, "todo"), branch = child(root, 103, true), leaf = child(branch, 103, true), archived = child(root, 103, false);
+        login(1); patch(root, "\"assigneeId\":100"); assertEquals(103L, tasks.selectById(archived.id()).getArchivedOwnerId());
+        Task unrelated = create(1L, "todo"); LocalDateTime before = LocalDateTime.now(); service.recycleTask(root.id());
+        for (Task t : List.of(root, branch, leaf, archived)) {
+            PmsWorkItemDO row = tasks.selectById(t.id()); assertNotNull(row); assertEquals(3, row.getLifecycleStatus());
+            assertNotNull(row.getRecycleTime()); assertFalse(row.getRecycleTime().isBefore(before)); assertEquals(t.parentId(), row.getParentId());
+        }
+        assertEquals(5, tasks.selectCount()); assertEquals(1, tasks.selectById(unrelated.id()).getLifecycleStatus());
+        assertEquals(List.of(unrelated.id()), service.getProjectDetail(project.id()).tasks().stream().map(Task::id).toList());
+        TaskQuery q = new TaskQuery(); q.setProjectId(project.id());
+        assertEquals(List.of(unrelated.id()), service.getTaskList(q).stream().map(Task::id).toList());
+        denied(WORKSPACE_TASK_NOT_FOUND, () -> action(root, "start"));
+    }
+    @Test void recycleActivityRemainsVisibleAtProjectLevel() {
+        Task root = create(1L, "todo"); child(root, 1, true); service.recycleTask(root.id());
+        List<Activity> deleted = service.listActivities(project.id(), null).stream().filter(a -> a.actionCode().equals("task_deleted")).toList();
+        assertEquals(1, deleted.size()); assertNull(deleted.get(0).taskId());
+        assertEquals(Map.of("code", root.code(), "title", root.title(), "descendantCount", 1), deleted.get(0).actionParams());
+    }
+    @Test void recycleFreesAttachmentsWithoutErasingTheirMetadata() {
+        FileDO f = FileDO.builder().id(77L).url("http://files/recycled.pdf").name("Report.pdf").build();
+        when(files.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(f));
+        TaskCreate r = req(); r.setFileUrls(List.of(f.getUrl())); Task old = service.createTask(r).task();
+        denied(WORKSPACE_FILE_ALREADY_LINKED, () -> service.createTask(r)); service.recycleTask(old.id());
+        assertTrue(service.listProjectFiles(project.id()).isEmpty()); assertEquals(List.of(f.getUrl()), tasks.selectById(old.id()).getFileUrls());
+        Task replacement = service.createTask(r).task(); assertEquals(List.of(f.getUrl()), replacement.fileUrls()); assertNotEquals(old.code(), replacement.code());
+    }
+    @ParameterizedTest @CsvSource({"backlog,75,0", "todo,100,0", "in_progress,100,99", "in_progress,0,10", "in_progress,-1,10",
+            "in_progress,42,42", "review,20,100", "done,0,100"})
+    void recyclingLastChildRestoresLeafProgress(String status, int progress, int expected) {
+        Task parent = create(1L, "todo"), step = child(parent, 1, true); state(parent, status);
+        tasks.updateById(new PmsWorkItemDO().setId(parent.id()).setProgress(progress)); service.recycleTask(step.id());
+        assertEquals(expected, tasks.selectById(parent.id()).getProgress());
+    }
+    @Test void recyclingCyclicSubtreeTerminatesAndRetainsRows() {
+        Task root = create(1L, "todo"), step = child(root, 1, true);
+        tasks.updateById(new PmsWorkItemDO().setId(root.id()).setParentId(step.id())); service.recycleTask(root.id());
+        assertEquals(3, tasks.selectById(root.id()).getLifecycleStatus()); assertEquals(3, tasks.selectById(step.id()).getLifecycleStatus());
     }
     @Test void reassignmentArchivesOnlyOldPersonalStepsAndHidesFromNewAssignee() {
         Task parent = workBy103(); Task old = child(parent, 103, false); Task delegated = child(parent, 100, true);
