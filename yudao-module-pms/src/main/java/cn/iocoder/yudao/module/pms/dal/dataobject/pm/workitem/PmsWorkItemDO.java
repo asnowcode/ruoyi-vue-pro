@@ -157,4 +157,13 @@ public class PmsWorkItemDO extends BaseDO {
      */
     private Integer sort;
 
+    private LocalDateTime acceptedAt;
+    private LocalDateTime completedAt;
+    private LocalDateTime actualStartTime;
+    private Integer returnCount;
+    private String returnReason;
+    private Boolean isMilestone;
+    private Boolean requiresApproval;
+    private Long archivedOwnerId;
+
 }

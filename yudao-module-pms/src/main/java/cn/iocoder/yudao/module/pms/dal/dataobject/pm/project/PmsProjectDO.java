@@ -89,4 +89,10 @@ public class PmsProjectDO extends BaseDO {
      */
     private LocalDateTime accessTime;
 
+    private String code;
+    private Integer healthStatus;
+    private Long leadUserId;
+    private Long deptId;
+    private String color;
+
 }

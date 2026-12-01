@@ -13,3 +13,5 @@ DELETE FROM "pms_project_group_relation";
 DELETE FROM "pms_project_group";
 DELETE FROM "pms_project_member";
 DELETE FROM "pms_project";
+DELETE FROM "pms_project_favorite";
+DELETE FROM "pms_task_draft";

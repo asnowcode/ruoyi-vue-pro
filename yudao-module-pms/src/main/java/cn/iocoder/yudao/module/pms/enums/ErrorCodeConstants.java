@@ -111,4 +111,45 @@ public interface ErrorCodeConstants {
             "当前账号不是该知识库的直接成员");
     ErrorCode KNOWLEDGE_LIBRARY_TEMPLATE_NAME_DUPLICATE = new ErrorCode(1_053_130_087, "知识库模板名称已存在");
 
+    // Task workspace: reason keys are part of the frontend contract.
+    ErrorCode WORKSPACE_FORBIDDEN = new ErrorCode(1_053_120_000, "forbidden");
+    ErrorCode WORKSPACE_PROJECT_NOT_FOUND = new ErrorCode(1_053_120_001, "task.reasons.projectNotFound");
+    ErrorCode WORKSPACE_TASK_NOT_FOUND = new ErrorCode(1_053_120_002, "task.reasons.taskNotFound");
+    ErrorCode WORKSPACE_USER_NOT_FOUND = new ErrorCode(1_053_120_003, "task.reasons.userNotFound");
+    ErrorCode WORKSPACE_DEPT_NOT_FOUND = new ErrorCode(1_053_120_004, "task.reasons.deptNotFound");
+    ErrorCode WORKSPACE_PROJECT_NAME_REQUIRED = new ErrorCode(1_053_120_005, "task.reasons.projectNameRequired");
+    ErrorCode WORKSPACE_TITLE_REQUIRED = new ErrorCode(1_053_120_006, "task.reasons.titleRequired");
+    ErrorCode WORKSPACE_INVALID_PRIORITY = new ErrorCode(1_053_120_007, "task.reasons.invalidPriority");
+    ErrorCode WORKSPACE_INVALID_LABEL = new ErrorCode(1_053_120_008, "task.reasons.invalidLabel");
+    ErrorCode WORKSPACE_FILE_NOT_FOUND = new ErrorCode(1_053_120_009, "task.reasons.fileNotFound");
+    ErrorCode WORKSPACE_FILE_ALREADY_LINKED = new ErrorCode(1_053_120_010, "task.reasons.fileAlreadyLinked");
+    ErrorCode WORKSPACE_INVALID_DATE_RANGE = new ErrorCode(1_053_120_011, "task.reasons.invalidDateRange");
+    ErrorCode WORKSPACE_INVALID_ASSIGNEE = new ErrorCode(1_053_120_012, "task.reasons.invalidAssignee");
+    ErrorCode WORKSPACE_INVALID_MEMBERS = new ErrorCode(1_053_120_013, "task.reasons.invalidMembers");
+    ErrorCode WORKSPACE_OWNER_PROTECTED = new ErrorCode(1_053_120_014, "task.reasons.ownerProtected");
+    ErrorCode WORKSPACE_DUPLICATE_MEMBER = new ErrorCode(1_053_120_015, "task.reasons.duplicateMember");
+    ErrorCode WORKSPACE_INVALID_STATE = new ErrorCode(1_053_120_016, "task.reasons.invalidState");
+    ErrorCode WORKSPACE_SELF_ASSIGN_TODO = new ErrorCode(1_053_120_017, "task.reasons.selfAssignTodo");
+    ErrorCode WORKSPACE_INVALID_SUBTASKS = new ErrorCode(1_053_120_018, "task.reasons.invalidSubtasks");
+    ErrorCode WORKSPACE_SUBTASK_LIMIT_REACHED = new ErrorCode(1_053_120_019, "task.reasons.subtaskLimitReached");
+    ErrorCode WORKSPACE_MAX_DEPTH_REACHED = new ErrorCode(1_053_120_020, "task.reasons.maxDepthReached");
+    ErrorCode WORKSPACE_SUBTASKS_LOCKED = new ErrorCode(1_053_120_021, "task.reasons.subtasksLocked");
+    ErrorCode WORKSPACE_SUBTASK_REQUIRED = new ErrorCode(1_053_120_022, "task.reasons.subtaskRequired");
+    ErrorCode WORKSPACE_ROUTING_LOCKED = new ErrorCode(1_053_120_023, "task.reasons.routingLocked");
+    ErrorCode WORKSPACE_START_DATE_LOCKED = new ErrorCode(1_053_120_024, "task.reasons.startDateLocked");
+    ErrorCode WORKSPACE_APPROVAL_FLAG_MANAGER_ONLY = new ErrorCode(1_053_120_025, "task.reasons.approvalFlagManagerOnly");
+    ErrorCode WORKSPACE_ARCHIVED_SUBTASK = new ErrorCode(1_053_120_026, "task.reasons.archivedSubtask");
+    ErrorCode WORKSPACE_PERSONAL_STEP_NO_WORKFLOW = new ErrorCode(1_053_120_027, "task.reasons.personalStepNoWorkflow");
+    ErrorCode WORKSPACE_ASSIGN_FIRST = new ErrorCode(1_053_120_028, "task.reasons.assignFirst");
+    ErrorCode WORKSPACE_ASSIGNEE_ONLY = new ErrorCode(1_053_120_029, "task.reasons.assigneeOnly");
+    ErrorCode WORKSPACE_REVIEWER_ONLY = new ErrorCode(1_053_120_030, "task.reasons.reviewerOnly");
+    ErrorCode WORKSPACE_UNFINISHED_SUBTASKS_BLOCKED = new ErrorCode(1_053_120_031, "task.reasons.unfinishedSubtasksBlocked");
+    ErrorCode WORKSPACE_PROGRESS_AUTO_DERIVED = new ErrorCode(1_053_120_032, "task.reasons.progressAutoDerived");
+    ErrorCode WORKSPACE_INVALID_PROGRESS = new ErrorCode(1_053_120_033, "task.reasons.invalidProgress");
+    ErrorCode WORKSPACE_REASON_REQUIRED = new ErrorCode(1_053_120_034, "task.reasons.reasonRequired");
+    ErrorCode WORKSPACE_ASSIGNEE_LOCKED = new ErrorCode(1_053_120_035, "task.reasons.assigneeLocked");
+    ErrorCode WORKSPACE_COMMENT_REQUIRED = new ErrorCode(1_053_120_036, "task.reasons.commentRequired");
+    ErrorCode WORKSPACE_COMMENT_NOT_FOUND = new ErrorCode(1_053_120_037, "task.reasons.commentNotFound");
+    ErrorCode WORKSPACE_PROJECT_MISMATCH = new ErrorCode(1_053_120_038, "task.reasons.projectMismatch");
+
 }

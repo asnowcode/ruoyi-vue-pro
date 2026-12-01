@@ -50,4 +50,7 @@ public class PmsWorkItemActivityDO extends BaseDO {
      */
     private String content;
 
+    private String actionCode;
+    private String actionParams;
+
 }

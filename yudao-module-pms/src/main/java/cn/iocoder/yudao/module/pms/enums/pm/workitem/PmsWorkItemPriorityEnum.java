@@ -19,7 +19,8 @@ public enum PmsWorkItemPriorityEnum implements ArrayValuable<Integer> {
     NONE(0, "无"),
     LOW(1, "低"),
     MEDIUM(2, "中"),
-    HIGH(3, "高");
+    HIGH(3, "高"),
+    URGENT(4, "紧急");
 
     public static final Integer[] ARRAYS = Arrays.stream(values())
             .map(PmsWorkItemPriorityEnum::getPriority).toArray(Integer[]::new);

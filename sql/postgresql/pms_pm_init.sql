@@ -319,6 +319,8 @@ CREATE INDEX IF NOT EXISTS idx_pms_work_item_proj_parent_status
 CREATE INDEX IF NOT EXISTS idx_pms_work_item_assignee_parent
     ON pms_work_item (assignee_user_id, parent_id);
 
+-- Project activities have no task.
+ALTER TABLE pms_work_item_activity ALTER COLUMN work_item_id DROP NOT NULL;
 ALTER TABLE pms_work_item_activity
     ADD COLUMN IF NOT EXISTS action_code varchar(64),
     ADD COLUMN IF NOT EXISTS action_params varchar(2000);

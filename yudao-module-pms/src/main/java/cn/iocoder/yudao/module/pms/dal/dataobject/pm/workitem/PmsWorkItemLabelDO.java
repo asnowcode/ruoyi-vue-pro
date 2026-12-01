@@ -34,4 +34,6 @@ public class PmsWorkItemLabelDO extends BaseDO {
      */
     private String color;
 
+    private Long projectId;
+
 }
