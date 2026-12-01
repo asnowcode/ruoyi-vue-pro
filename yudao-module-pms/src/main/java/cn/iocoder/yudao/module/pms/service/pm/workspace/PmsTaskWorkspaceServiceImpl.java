@@ -189,7 +189,8 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
     private Task taskVO(PmsWorkItemDO t, List<PmsWorkItemDO> all, PmsProjectDO p) {
         List<PmsWorkItemDO> cs = children(all, t.getId());
         int done = (int) cs.stream().filter(c -> "done".equals(state(c))).count();
-        int progress = cs.isEmpty() ? n(t.getProgress()) : (int) Math.round(done * 100.0 / cs.size());
+        // Child writes already roll up progress; reads must preserve workflow effects such as reject=80.
+        int progress = n(t.getProgress());
         return new Task(t.getId(), t.getProjectId(), t.getParentId(), p.getCode() + "-" + t.getSerialNumber(), t.getName(), str(t.getDescription()),
                 state(t), PRIORITIES.entrySet().stream().filter(e -> e.getValue().equals(t.getPriority())).map(Map.Entry::getKey).findFirst().orElse("low"),
                 creator(t), t.getAssigneeUserId(), iso(t.getAcceptedAt()), date(t.getStartTime()), date(t.getEndTime()), iso(t.getCompletedAt()), progress,

@@ -124,6 +124,19 @@ class PmsTaskWorkspaceServiceTest extends BaseDbUnitTest {
         Task rejected = service.transitionTask(new Transition(review.id(), "reject", json("{\"reason\":\" repair \"}")));
         assertEquals(1, rejected.returnCount()); assertEquals("repair", rejected.returnReason()); assertEquals(80, rejected.progress()); assertEquals("in_progress", rejected.status());
     }
+    @Test void rejectionProgressSurvivesCompletedChildrenAndSubsequentReads() {
+        Task parent = workBy103(); Task step = child(parent, 103, false);
+        service.toggleSubtask(new Toggle(step.id(), true));
+        Task review = action(parent, "submitReview"); login(100);
+        Task rejected = service.transitionTask(new Transition(review.id(), "reject", json("{\"reason\":\"add evidence\"}")));
+        assertEquals(80, rejected.progress());
+        assertEquals(1, rejected.subtaskTotal()); assertEquals(1, rejected.subtaskDone());
+        TaskQuery q = new TaskQuery(); q.setProjectId(project.id()); q.setTopOnly(true);
+        assertEquals(80, service.getTaskList(q).get(0).progress());
+        assertEquals(80, service.getProjectDetail(project.id()).tasks().stream()
+                .filter(t -> t.id().equals(parent.id())).findFirst().orElseThrow().progress());
+        login(103); assertEquals(100, action(rejected, "submitReview").progress());
+    }
     @Test void depthThreeAndCycleAreRejected() {
         Task root = create(1L, "todo"); Task second = child(root, 1, true); Task third = child(second, 1, true);
         denied(WORKSPACE_MAX_DEPTH_REACHED, () -> child(third, 1, true));
