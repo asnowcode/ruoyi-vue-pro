@@ -48,12 +48,14 @@ public final class PmsTaskWorkspaceVO {
     }
     public record SubtaskCreate(@NotNull Long parentId, @NotBlank @Size(max = 100) String title,
                                 @NotNull Long assigneeId, Boolean isMilestone, Boolean requiresApprovalFlag) {}
+    public record Ancestor(Long id, String code, String title, Long assigneeId) {}
     public record Task(Long id, Long projectId, Long parentId, String code, String title, String description,
                        String status, String priority, Long creatorId, Long assigneeId, String acceptedAt,
                        String startDate, String dueDate, String completedAt, int progress, int returnCount,
                        String returnReason, List<Long> labelIds, List<String> fileUrls, List<Long> collaboratorIds,
                        String actualStartTime, boolean isMilestone, boolean requiresApprovalFlag,
-                       Long archivedOwnerId, int subtaskTotal, int subtaskDone, String updatedAt) {}
+                       Long archivedOwnerId, int subtaskTotal, int subtaskDone, String updatedAt,
+                       List<Ancestor> ancestors) {}
     public record TaskCreated(Task task, List<Task> subtasks) {}
     @Data
     public static class TaskQuery {

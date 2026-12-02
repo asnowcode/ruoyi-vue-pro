@@ -38,8 +38,8 @@ UPDATE system_menu SET icon = 'lucide:blocks' WHERE id = 530 AND deleted = 0; --
 UPDATE system_menu SET icon = 'lucide:user-round-check' WHERE id = 535 AND deleted = 0; -- 三方用户 (原 ep:avatar)
 UPDATE system_menu SET icon = 'lucide:messages-square' WHERE id = 772 AND deleted = 0; -- 消息中心 (原 ep:chat-dot-round)
 
--- 基础设施 (2)：25 行
-UPDATE system_menu SET icon = 'lucide:server-cog' WHERE id = 2 AND deleted = 0; -- 基础设施 (原 ep:monitor)
+-- 基础设置 (2)：25 行
+UPDATE system_menu SET name = '基础设置', icon = 'lucide:monitor-cog' WHERE id = 2 AND deleted = 0; -- 基础设置 (原 基础设施 / ep:monitor)
 UPDATE system_menu SET icon = 'lucide:sliders-horizontal' WHERE id = 10 AND deleted = 0; -- 配置管理 (原 fa:connectdevelop)
 UPDATE system_menu SET icon = 'lucide:alarm-clock' WHERE id = 14 AND deleted = 0; -- 定时任务 (原 fa-solid:tasks)
 UPDATE system_menu SET icon = 'lucide:database' WHERE id = 15 AND deleted = 0; -- MySQL 监控 (原 fa-solid:box)

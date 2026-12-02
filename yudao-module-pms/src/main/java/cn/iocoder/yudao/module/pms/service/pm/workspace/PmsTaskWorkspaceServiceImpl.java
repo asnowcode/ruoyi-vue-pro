@@ -198,7 +198,20 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
             save(p); parentId = p.getParentId();
         }
     }
-    private Task taskVO(PmsWorkItemDO t, List<PmsWorkItemDO> all, PmsProjectDO p) {
+    private static Map<Long, PmsWorkItemDO> indexById(List<PmsWorkItemDO> all) {
+        return all.stream().collect(Collectors.toMap(PmsWorkItemDO::getId, x -> x, (a, b) -> a));
+    }
+    private List<Ancestor> ancestors(PmsWorkItemDO t, Map<Long, PmsWorkItemDO> byId, PmsProjectDO p) {
+        if (t.getParentId() == null) return List.of();
+        LinkedList<Ancestor> chain = new LinkedList<>(); Set<Long> seen = new HashSet<>(Set.of(t.getId()));
+        for (Long id = t.getParentId(); id != null && chain.size() < MAX_DEPTH && seen.add(id); ) {
+            PmsWorkItemDO cur = byId.get(id); if (cur == null) break;
+            chain.addFirst(new Ancestor(cur.getId(), p.getCode() + "-" + cur.getSerialNumber(), cur.getName(), cur.getAssigneeUserId()));
+            id = cur.getParentId();
+        }
+        return chain;
+    }
+    private Task taskVO(PmsWorkItemDO t, List<PmsWorkItemDO> all, Map<Long, PmsWorkItemDO> byId, PmsProjectDO p) {
         List<PmsWorkItemDO> cs = children(all, t.getId());
         int done = (int) cs.stream().filter(c -> "done".equals(state(c))).count();
         // Child writes already roll up progress; reads must preserve workflow effects such as reject=80.
@@ -209,9 +222,12 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
                 n(t.getReturnCount()), t.getReturnReason(), list(t.getLabelIds()), list(t.getFileUrls()),
                 collaborators.selectList(PmsWorkItemMemberDO::getWorkItemId, t.getId()).stream().map(PmsWorkItemMemberDO::getUserId).toList(),
                 iso(t.getActualStartTime()), Boolean.TRUE.equals(t.getIsMilestone()), Boolean.TRUE.equals(t.getRequiresApproval()), t.getArchivedOwnerId(),
-                cs.size(), done, iso(t.getUpdateTime()));
+                cs.size(), done, iso(t.getUpdateTime()), ancestors(t, byId, p));
     }
-    private Task result(PmsWorkItemDO t, Context c) { return taskVO(t, projectTasks(t.getProjectId()), c.project); }
+    private Task result(PmsWorkItemDO t, Context c) {
+        List<PmsWorkItemDO> all = projectTasks(t.getProjectId());
+        return taskVO(t, all, indexById(all), c.project);
+    }
     private Project projectVO(Context c) {
         PmsProjectDO p = c.project;
         String deptName = p.getDeptId() == null || depts.getDept(p.getDeptId()) == null ? null : depts.getDept(p.getDeptId()).getName();
@@ -339,7 +355,7 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
         else ps = listProjects(null, null);
         Set<Long> subordinateIds = subordinates(getLoginUserId()); List<Task> result = new ArrayList<>();
         for (Project p : ps) {
-            Context c = context(p.id(), false); List<PmsWorkItemDO> all = projectTasks(p.id());
+            Context c = context(p.id(), false); List<PmsWorkItemDO> all = projectTasks(p.id()); Map<Long, PmsWorkItemDO> byId = indexById(all);
             for (PmsWorkItemDO t : all) {
                 if (!visible(t, c, all, subordinateIds) || (Boolean.TRUE.equals(q.getTopOnly()) && t.getParentId() != null)) continue;
                 if (q.getAssigneeId() != null && !Objects.equals(t.getAssigneeUserId(), q.getAssigneeId())) continue;
@@ -347,7 +363,7 @@ public class PmsTaskWorkspaceServiceImpl implements PmsTaskWorkspaceService {
                 if (q.getStatus() != null && !q.getStatus().equals(state(t))) continue;
                 String code = p.code() + "-" + t.getSerialNumber();
                 if (q.getKeyword() != null && !q.getKeyword().isBlank() && !(t.getName() + code).toLowerCase(Locale.ROOT).contains(q.getKeyword().trim().toLowerCase(Locale.ROOT))) continue;
-                result.add(taskVO(t, all, c.project));
+                result.add(taskVO(t, all, byId, c.project));
             }
         }
         return result;

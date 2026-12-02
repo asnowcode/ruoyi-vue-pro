@@ -525,4 +525,21 @@ class PmsTaskWorkspaceServiceTest extends BaseDbUnitTest {
         TaskCreate r = req(); r.setSubtasks(List.of(json("{}"))); denied(WORKSPACE_INVALID_SUBTASKS, () -> service.createTask(r)); assertEquals(0, tasks.selectCount());
         r.setSubtasks(List.of()); r.setPriority("bogus"); denied(WORKSPACE_INVALID_PRIORITY, () -> service.createTask(r));
     }
+    @Test void ancestorsExposeCompleteRootToParentChainEvenWhenDirectParentIsHiddenAfterReassignment() {
+        Task root = create(1L, "todo");
+        Task mid = service.createSubtask(new SubtaskCreate(root.id(), "Sub 3", 103L, false, true));
+        login(103); action(mid, "accept");
+        Task leaf = service.createSubtask(new SubtaskCreate(mid.id(), "Grandchild 1", 103L, true, true));
+        login(1); patch(mid, "\"assigneeId\":100");
+        // 103 no longer owns mid (created by 1, now assigned to 100), yet leaf still carries full ancestors with updated assignee.
+        login(103); TaskQuery q = new TaskQuery(); q.setProjectId(project.id()); q.setTopOnly(false);
+        List<Task> visible = service.getTaskList(q);
+        assertTrue(visible.stream().noneMatch(t -> t.id().equals(mid.id())));
+        Task seenLeaf = visible.stream().filter(t -> t.id().equals(leaf.id())).findFirst().orElseThrow();
+        assertEquals(List.of(
+                new Ancestor(root.id(), root.code(), root.title(), 1L),
+                new Ancestor(mid.id(), mid.code(), "Sub 3", 100L)
+        ), seenLeaf.ancestors());
+        assertEquals(List.of(), visible.stream().filter(t -> t.id().equals(root.id())).findFirst().orElseThrow().ancestors());
+    }
 }
