@@ -270,6 +270,11 @@ public class PmsWorkItemServiceImpl implements PmsWorkItemService {
     public void updateWorkItemStatus(PmsWorkItemStatusUpdateReqVO updateReqVO, Long userId) {
         // 1.1 校验工作项存在
         PmsWorkItemDO workItem = validateWorkItemExists(updateReqVO.getId());
+        PmsWorkItemStatusDO currentStatus = workItemStatusService.getWorkItemStatus(workItem.getStatusId());
+        if (currentStatus != null && cn.iocoder.yudao.module.pms.enums.pm.workitem.PmsTaskWorkspaceStatusEnum
+                .isWorkspaceCode(currentStatus.getSystemCode())) {
+            throw exception(cn.iocoder.yudao.module.pms.enums.ErrorCodeConstants.WORKSPACE_INVALID_STATE);
+        }
         // 1.2 校验工作项处于正常状态
         validateActiveWorkItem(workItem);
         // 1.3 校验项目可编辑
