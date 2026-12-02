@@ -1,0 +1,77 @@
+name: Sync to Google Drive
+
+on:
+  push:
+    branches:
+      - master
+      - master-jdk25
+  workflow_dispatch:
+
+concurrency:
+  group: sync-to-gdrive-${{ github.repository }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sync-to-gdrive:
+    if: github.repository_owner == 'asnowcode'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check required secrets
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          GDRIVE_GEMINI_FOLDER_ID: ${{ secrets.GDRIVE_GEMINI_FOLDER_ID }}
+        run: |
+          if [ -z "$RCLONE_CONF" ] || [ -z "$GDRIVE_GEMINI_FOLDER_ID" ]; then
+            echo "::error::Missing required GitHub Secrets: RCLONE_CONF and/or GDRIVE_GEMINI_FOLDER_ID."
+            exit 1
+          fi
+
+      - name: Install rclone
+        run: |
+          if ! command -v rclone >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq rclone
+          fi
+          rclone version
+
+      - name: Configure rclone
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          mkdir -p "$HOME/.config/rclone"
+          printf '%s\n' "$RCLONE_CONF" > "$HOME/.config/rclone/rclone.conf"
+          chmod 600 "$HOME/.config/rclone/rclone.conf"
+
+      - name: Sync repository to Google Drive (Gemini/task-mng-pro)
+        env:
+          GDRIVE_GEMINI_FOLDER_ID: ${{ secrets.GDRIVE_GEMINI_FOLDER_ID }}
+        run: |
+          REMOTE=$(rclone listremotes | head -n 1)
+          if [ -z "$REMOTE" ]; then
+            echo "::error::No remote found in RCLONE_CONF."
+            exit 1
+          fi
+          rclone sync . "${REMOTE}task-mng-pro" \
+            --drive-root-folder-id "$GDRIVE_GEMINI_FOLDER_ID" \
+            --exclude ".git/**" \
+            --exclude "node_modules/**" \
+            --exclude "**/target/**" \
+            --exclude "dist/**" \
+            --exclude ".DS_Store" \
+            --fast-list \
+            --transfers 4 \
+            --checkers 8 \
+            --drive-use-trash=true \
+            --stats-one-line \
+            --stats 10s \
+            -v
+
+      - name: Clean up rclone config
+        if: always()
+        run: rm -rf "$HOME/.config/rclone"
