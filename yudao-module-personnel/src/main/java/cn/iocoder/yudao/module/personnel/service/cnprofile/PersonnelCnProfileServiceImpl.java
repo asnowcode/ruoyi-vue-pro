@@ -105,7 +105,7 @@ public class PersonnelCnProfileServiceImpl implements PersonnelCnProfileService 
 
     @Override
     @LogRecord(type = PERSONNEL_CN_PROFILE_TYPE, subType = PERSONNEL_CN_PROFILE_EXPORT_CN_REPORT_SUB_TYPE,
-            bizNo = "CNPC_CN_REPORT", success = "导出中方上报表")
+            bizNo = "0", success = "导出中方上报表")
     public void exportCnReport(HttpServletResponse response) throws IOException {
         List<PersonnelCnReportExcelVO> rows = employeeMapper.selectCnReport();
         LocalDate today = LocalDate.now(ZoneId.of("Africa/Niamey"));
