@@ -266,6 +266,65 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.siteUpdateEmployee(site));
     }
 
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "  "})
+    void siteFullFormClearsAllSevenFieldsAndVacationProfileCamp(String blank) {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSiteManagerUserId(7L)
+                .setDutyStatus("ON_DUTY").setWorkLocation("Line 1").setPhoneNo("12345").setRemarks("note")
+                .setShiftArrivalDate(LocalDate.of(2026, 1, 1)).setVacationDate(LocalDate.of(2026, 2, 1)));
+        PersonnelEmployeeCnProfileDO profile = insertProfile(employee.getId());
+        profile.setIsInProjectCountry(false);
+        profileMapper.updateById(profile);
+        PersonnelEmployeeSiteUpdateReqVO req = new PersonnelEmployeeSiteUpdateReqVO();
+        req.setId(employee.getId());
+        req.setDutyStatus(blank);
+        req.setWorkLocation(blank);
+        req.setLivingCamp(blank);
+        req.setPhoneNo(blank);
+        req.setRemarks(blank);
+
+        service.siteUpdateEmployee(req);
+
+        PersonnelEmployeeDO saved = service.getEmployee(employee.getId());
+        for (String field : List.of("dutyStatus", "workLocation", "livingCamp", "phoneNo", "remarks",
+                "shiftArrivalDate", "vacationDate")) {
+            assertNull(cn.hutool.core.util.ReflectUtil.getFieldValue(saved, field), field);
+        }
+        assertNull(profileMapper.selectById(profile.getId()).getReportedCampName());
+        assertEquals(12L, saved.getDeptId());
+        assertEquals("Test Employee", saved.getEnglishName());
+        assertEquals(7L, saved.getSiteManagerUserId());
+    }
+
+    @Test
+    void siteFullFormTrimsTextAndSynchronizesCamp() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSiteManagerUserId(7L));
+        PersonnelEmployeeCnProfileDO profile = insertProfile(employee.getId());
+        PersonnelEmployeeSiteUpdateReqVO req = new PersonnelEmployeeSiteUpdateReqVO();
+        req.setId(employee.getId());
+        req.setDutyStatus(" ON_DUTY ");
+        req.setWorkLocation(" Line 1 ");
+        req.setLivingCamp(" Camp B ");
+        req.setPhoneNo(" 12345 ");
+        req.setRemarks(" note ");
+
+        service.siteUpdateEmployee(req);
+
+        PersonnelEmployeeDO saved = service.getEmployee(employee.getId());
+        assertEquals("ON_DUTY", saved.getDutyStatus());
+        assertEquals("Line 1", saved.getWorkLocation());
+        assertEquals("Camp B", saved.getLivingCamp());
+        assertEquals("12345", saved.getPhoneNo());
+        assertEquals("note", saved.getRemarks());
+        assertEquals("Camp B", profileMapper.selectById(profile.getId()).getReportedCampName());
+        req.setLivingCamp(null);
+        assertCode(CN_PROFILE_REPORTED_CAMP_REQUIRED.getCode(), () -> service.siteUpdateEmployee(req));
+        assertEquals("Camp B", service.getEmployee(employee.getId()).getLivingCamp());
+    }
+
     @Test
     void assigningAndClearingManagerRequiresExtraPermission() {
         PersonnelEmployeeDO employee = insertEmployee(12L);
