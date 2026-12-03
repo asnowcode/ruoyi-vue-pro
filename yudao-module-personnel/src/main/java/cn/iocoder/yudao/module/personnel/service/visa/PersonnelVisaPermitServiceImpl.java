@@ -115,12 +115,12 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
     public void promoteVisaPermit(Long id) {
         PersonnelEmployeeVisaPermitDO permit = loadForWrite(id);
         assertAlertEligible(permit);
-        permitMapper.update(null, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
+        permitMapper.update(new PersonnelEmployeeVisaPermitDO(), Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
                 .eq(PersonnelEmployeeVisaPermitDO::getEmployeeId, permit.getEmployeeId())
                 .eq(PersonnelEmployeeVisaPermitDO::getPermitCategory, permit.getPermitCategory())
                 .eq(PersonnelEmployeeVisaPermitDO::getIsCurrent, true)
                 .set(PersonnelEmployeeVisaPermitDO::getIsCurrent, false));
-        permitMapper.update(null, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
+        permitMapper.update(new PersonnelEmployeeVisaPermitDO(), Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
                 .eq(PersonnelEmployeeVisaPermitDO::getId, id)
                 .set(PersonnelEmployeeVisaPermitDO::getIsCurrent, true)
                 .set(PersonnelEmployeeVisaPermitDO::getProcessStatus, status(permit.getExpiryDate(), LocalDate.now(ZONE)))
