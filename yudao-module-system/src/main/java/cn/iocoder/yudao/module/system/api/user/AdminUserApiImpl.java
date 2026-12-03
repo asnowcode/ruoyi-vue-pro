@@ -24,6 +24,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -40,6 +43,8 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
 @Validated
 public class AdminUserApiImpl implements AdminUserApi {
 
+    private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();
+
     @Resource
     private AdminUserService userService;
     @Resource
@@ -55,10 +60,10 @@ public class AdminUserApiImpl implements AdminUserApi {
     public Long createUserForEmployee(AdminUserCreateForEmployeeReqDTO req) {
         UserSaveReqVO user = BeanUtils.toBean(req, UserSaveReqVO.class);
         user.setNickname(StrUtil.sub(req.getNickname(), 0, 30));
-        if (StrUtil.isNotEmpty(req.getEmail())
-                && (req.getEmail().length() > 50 || userService.getUserByEmail(req.getEmail()) != null)) {
-            user.setEmail(null);
-        }
+        // 邮箱只是可选联系方式：不满足 UserSaveReqVO 校验或已被占用时置空，不阻断开户
+        String email = StrUtil.trimToNull(req.getEmail());
+        user.setEmail(email != null && VALIDATOR.validateValue(UserSaveReqVO.class, "email", email).isEmpty()
+                && userService.getUserByEmail(email) == null ? email : null);
         if (req.getCnMobile() != null && req.getCnMobile().length() == 11
                 && ValidationUtils.isMobile(req.getCnMobile())
                 && userService.getUserByMobile(req.getCnMobile()) == null) {
@@ -88,7 +93,7 @@ public class AdminUserApiImpl implements AdminUserApi {
     @DataPermission(enable = false)
     public Set<Long> getActiveUserIdsByRoleCode(String roleCode) {
         RoleDO role = roleService.getRoleByCode(roleCode);
-        if (role == null) {
+        if (role == null || CommonStatusEnum.isDisable(role.getStatus())) {
             return Collections.emptySet();
         }
         Set<Long> userIds = permissionService.getUserRoleIdListByRoleId(Collections.singleton(role.getId()));
