@@ -34,6 +34,7 @@ public interface ErrorCodeConstants {
     // ========== 签证许可 1-055-110-000 ==========
     ErrorCode VISA_PERMIT_NOT_EXISTS = new ErrorCode(1_055_110_000, "签证许可不存在");
     ErrorCode VISA_PERMIT_CURRENT_DUPLICATE = new ErrorCode(1_055_110_001, "同一员工同类证件只能有一条当前生效记录");
+    ErrorCode VISA_PERMIT_EMPLOYEE_IMMUTABLE = new ErrorCode(1_055_110_002, "签证许可不能更换所属员工");
 
     // ========== 导入 1-055-115-000 ==========
     ErrorCode IMPORT_FILE_TOO_LARGE = new ErrorCode(1_055_115_000, "导入文件不能超过 5 MB");

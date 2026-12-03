@@ -1,0 +1,438 @@
+package cn.iocoder.yudao.module.personnel.service.visa;
+
+import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
+import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.datapermission.core.db.DataPermissionRuleHandler;
+import cn.iocoder.yudao.framework.datapermission.core.rule.DataPermissionRuleFactoryImpl;
+import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
+import cn.iocoder.yudao.framework.jackson.config.YudaoJacksonAutoConfiguration;
+import cn.iocoder.yudao.framework.mybatis.core.util.MyBatisUtils;
+import cn.iocoder.yudao.framework.security.core.LoginUser;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.tenant.config.TenantProperties;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.tenant.core.db.TenantDatabaseInterceptor;
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.personnel.controller.admin.visa.vo.*;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.visa.PersonnelEmployeeVisaPermitDO;
+import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMapper;
+import cn.iocoder.yudao.module.personnel.dal.mysql.visa.PersonnelEmployeeVisaPermitMapper;
+import cn.iocoder.yudao.module.personnel.framework.datapermission.PersonnelDataPermissionRule;
+import cn.iocoder.yudao.module.personnel.job.VisaPermitExpiryAlertJob;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
+import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
+import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.DataPermissionInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerInterceptor;
+import jakarta.annotation.Resource;
+import jakarta.validation.ConstraintViolationException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@Import({PersonnelVisaPermitServiceImpl.class, PersonnelAccessGuard.class,
+        cn.iocoder.yudao.framework.datapermission.core.aop.DataPermissionAnnotationAdvisor.class,
+        org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration.class,
+        PersonnelVisaPermitServiceImplTest.PermissionTestConfiguration.class})
+class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
+
+    @Resource private PersonnelVisaPermitService service;
+    @Resource private PersonnelEmployeeMapper employeeMapper;
+    @Resource private PersonnelEmployeeVisaPermitMapper permitMapper;
+    @MockitoBean private PermissionCommonApi permissionApi;
+    @MockitoBean private AdminUserApi adminUserApi;
+    @MockitoBean private NotifyMessageSendApi notifyApi;
+
+    @BeforeEach
+    void setUp() {
+        login();
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
+        when(adminUserApi.getActiveUserIdsByRoleCode("personnel_hr")).thenReturn(Set.of(11L));
+        when(notifyApi.sendSingleMessageToAdmin(any())).thenReturn(100L);
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContextHolder.clear();
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void categoriesCoexistAndSnapshotRemainsWhenEmployeePassportChanges() {
+        PersonnelEmployeeDO employee = employee();
+        for (String category : List.of("ENTRY_VISA", "RESIDENCE_PERMIT", "WORK_PERMIT")) {
+            PersonnelVisaPermitSaveReqVO req = request(employee.getId(), category, 90, true);
+            Long id = service.createVisaPermit(req);
+            assertEquals("PASS1234", permitMapper.selectById(id).getPassportNoSnapshot());
+            assertEquals("VALID", permitMapper.selectById(id).getProcessStatus());
+            assertCode(VISA_PERMIT_CURRENT_DUPLICATE.getCode(), () -> service.createVisaPermit(req));
+        }
+        assertEquals(3, service.getVisaPermitListByEmployee(employee.getId()).size());
+        employee.setPassportNo("NEW1234");
+        employeeMapper.updateById(employee);
+        PersonnelEmployeeVisaPermitDO first = service.getVisaPermitListByEmployee(employee.getId()).getFirst();
+        service.updateVisaPermit(BeanUtils.toBean(first, PersonnelVisaPermitSaveReqVO.class));
+        assertEquals("PASS1234", permitMapper.selectById(first.getId()).getPassportNoSnapshot());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {60, 30, 0, -1})
+    void promoteSwitchesCurrentWithinCategoryAndRecomputesStatus(int days) {
+        PersonnelEmployeeDO employee = employee();
+        Long old = service.createVisaPermit(request(employee.getId(), "WORK_PERMIT", 90, true));
+        Long otherCategory = service.createVisaPermit(request(employee.getId(), "ENTRY_VISA", 90, true));
+        Long next = service.createVisaPermit(request(employee.getId(), "WORK_PERMIT", days, false));
+        PersonnelEmployeeVisaPermitDO permit = permitMapper.selectById(next);
+        permit.setLastAlertThreshold(60);
+        permitMapper.updateById(permit);
+        service.promoteVisaPermit(next);
+        assertFalse(permitMapper.selectById(old).getIsCurrent());
+        assertTrue(permitMapper.selectById(otherCategory).getIsCurrent());
+        permit = permitMapper.selectById(next);
+        assertTrue(permit.getIsCurrent());
+        assertNull(permit.getLastAlertThreshold());
+        assertEquals(days < 0 ? "EXPIRED" : days <= 30 ? "EXPIRING" : "VALID", permit.getProcessStatus());
+    }
+
+    @Test
+    void concurrentPromotionsSerializeOnParentEvenWithNoPriorCurrentPermit() throws Exception {
+        PersonnelEmployeeDO employee = employee();
+        Long first = service.createVisaPermit(request(employee.getId(), "WORK_PERMIT", 10, false));
+        Long second = service.createVisaPermit(request(employee.getId(), "WORK_PERMIT", 90, false));
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var futures = List.of(first, second).stream().map(id -> executor.submit(() -> {
+                login();
+                try {
+                    assertTrue(start.await(5, TimeUnit.SECONDS));
+                    service.promoteVisaPermit(id);
+                } finally {
+                    tearDown();
+                }
+                return null;
+            })).toList();
+            start.countDown();
+            for (var future : futures) {
+                future.get(15, TimeUnit.SECONDS);
+            }
+        }
+        assertEquals(1, service.getVisaPermitListByEmployee(employee.getId()).stream()
+                .filter(PersonnelEmployeeVisaPermitDO::getIsCurrent).count());
+    }
+
+    @Test
+    void expiryEditRecomputesStatusAndActuallyClearsThresholdInDatabase() {
+        PersonnelEmployeeDO employee = employee();
+        Long id = service.createVisaPermit(request(employee.getId(), "WORK_PERMIT", 15, true));
+        service.scanAndNotifyExpiringPermits();
+        PersonnelEmployeeVisaPermitDO permit = permitMapper.selectById(id);
+        assertEquals(15, permit.getLastAlertThreshold());
+        PersonnelVisaPermitSaveReqVO req = BeanUtils.toBean(permit, PersonnelVisaPermitSaveReqVO.class);
+        req.setExpiryDate(today().minusDays(1));
+        service.updateVisaPermit(req);
+        assertEquals("EXPIRED", permitMapper.selectById(id).getProcessStatus());
+        assertNull(permitMapper.selectById(id).getLastAlertThreshold());
+        service.scanAndNotifyExpiringPermits();
+        assertEquals(0, permitMapper.selectById(id).getLastAlertThreshold());
+        req.setExpiryDate(null);
+        service.updateVisaPermit(req);
+        assertNull(permitMapper.selectById(id).getExpiryDate());
+        assertNull(permitMapper.selectById(id).getLastAlertThreshold());
+    }
+
+    @Test
+    void passOneRefreshesBeforeRecipientLookupAndIgnoresHistoryAndInactiveEmployees() {
+        PersonnelEmployeeDO active = employee();
+        PersonnelEmployeeVisaPermitDO current = insertPermit(active.getId(), 5, true);
+        PersonnelEmployeeVisaPermitDO history = insertPermit(active.getId(), -1, false);
+        PersonnelEmployeeDO inactive = employee();
+        inactive.setEmploymentStatus("DEMOBILIZED");
+        employeeMapper.updateById(inactive);
+        PersonnelEmployeeVisaPermitDO inactivePermit = insertPermit(inactive.getId(), -1, true);
+        when(adminUserApi.getActiveUserIdsByRoleCode("personnel_hr")).thenThrow(new IllegalStateException("role service down"));
+        assertThrows(IllegalStateException.class, () -> service.scanAndNotifyExpiringPermits());
+        assertEquals("EXPIRING", permitMapper.selectById(current.getId()).getProcessStatus());
+        assertEquals("VALID", permitMapper.selectById(history.getId()).getProcessStatus());
+        assertEquals("VALID", permitMapper.selectById(inactivePermit.getId()).getProcessStatus());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {60, 30, 15, 7, 0, -3})
+    void everyThresholdIncludingOverdueSendsOnceAcrossConsecutiveRuns(int days) {
+        PersonnelEmployeeDO employee = employee();
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee.getId(), days, true);
+        var first = service.scanAndNotifyExpiringPermits();
+        var second = service.scanAndNotifyExpiringPermits();
+        assertEquals(1, first.sentOk());
+        assertEquals(1, first.alerts());
+        assertEquals(0, second.sentOk());
+        assertEquals(0, second.alerts());
+        assertEquals(Math.max(days, 0), permitMapper.selectById(permit.getId()).getLastAlertThreshold());
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> message = ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyApi).sendSingleMessageToAdmin(message.capture());
+        assertEquals("personnel_visa_expiry_alert", message.getValue().getTemplateCode());
+        assertEquals(Set.of("employeeName", "permitCategory", "permitNo", "expiryDate", "daysRemaining"),
+                message.getValue().getTemplateParams().keySet());
+        assertEquals((long) days, message.getValue().getTemplateParams().get("daysRemaining"));
+        assertEquals("Test Employee", message.getValue().getTemplateParams().get("employeeName"));
+    }
+
+    @Test
+    void progressesOnlyToSmallerThresholdAndDoesNotSendOutsideSixtyDays() {
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee().getId(), 61, true);
+        assertEquals(0, service.scanAndNotifyExpiringPermits().sentOk());
+        for (int days : new int[]{60, 30, 15, 7, 0}) {
+            permit.setExpiryDate(today().plusDays(days));
+            permitMapper.updateById(permit);
+            assertEquals(1, service.scanAndNotifyExpiringPermits().alerts());
+            assertEquals(0, service.scanAndNotifyExpiringPermits().alerts());
+        }
+        permit.setExpiryDate(today().plusDays(45));
+        permitMapper.updateById(permit);
+        assertEquals(0, service.scanAndNotifyExpiringPermits().sentOk());
+        verify(notifyApi, times(5)).sendSingleMessageToAdmin(any());
+    }
+
+    @Test
+    void recipientFailureDoesNotStopOthersAndAtLeastOneSuccessAdvancesThreshold() {
+        PersonnelEmployeeDO employee = employee();
+        employee.setSiteManagerUserId(12L);
+        employeeMapper.updateById(employee);
+        when(adminUserApi.getUser(12L)).thenReturn(new AdminUserRespDTO().setId(12L).setStatus(0));
+        when(notifyApi.sendSingleMessageToAdmin(argThat(req -> req != null && req.getUserId().equals(11L))))
+                .thenThrow(new IllegalStateException("send failed"));
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee.getId(), 7, true);
+        var result = service.scanAndNotifyExpiringPermits();
+        assertEquals(1, result.sentOk());
+        assertEquals(1, result.failed());
+        assertEquals(1, result.alerts());
+        assertTrue(result.toString().startsWith("WARN"));
+        assertEquals(7, permitMapper.selectById(permit.getId()).getLastAlertThreshold());
+        verify(notifyApi).sendSingleMessageToAdmin(argThat(req -> req.getUserId().equals(12L)));
+    }
+
+    @Test
+    void allFailedSendsRetryAndDoNotPreventStatusRefreshOrOtherPermits() {
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee().getId(), -1, true);
+        when(notifyApi.sendSingleMessageToAdmin(any())).thenThrow(new IllegalStateException("send failed"));
+        var result = service.scanAndNotifyExpiringPermits();
+        assertEquals(1, result.refreshed());
+        assertEquals(1, result.failed());
+        assertEquals(0, result.alerts());
+        assertEquals("EXPIRED", permitMapper.selectById(permit.getId()).getProcessStatus());
+        assertNull(permitMapper.selectById(permit.getId()).getLastAlertThreshold());
+        assertEquals(1, service.scanAndNotifyExpiringPermits().failed());
+        verify(notifyApi, times(2)).sendSingleMessageToAdmin(any());
+    }
+
+    @Test
+    void disabledTemplateIsNotCountedAsASuccessAndMissingHrIsReported() {
+        PersonnelEmployeeDO employee = employee();
+        employee.setSiteManagerUserId(12L);
+        employeeMapper.updateById(employee);
+        when(adminUserApi.getActiveUserIdsByRoleCode("personnel_hr")).thenReturn(Set.of());
+        when(adminUserApi.getUser(12L)).thenReturn(new AdminUserRespDTO().setId(12L).setStatus(0));
+        when(notifyApi.sendSingleMessageToAdmin(any())).thenReturn(null);
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee.getId(), 0, true);
+        var result = service.scanAndNotifyExpiringPermits();
+        assertEquals(0, result.sentOk());
+        assertEquals(1, result.failed());
+        assertTrue(result.missingHr());
+        assertTrue(result.toString().startsWith("WARN"));
+        assertNull(permitMapper.selectById(permit.getId()).getLastAlertThreshold());
+    }
+
+    @Test
+    void managerRecipientsAreEnabledAndDeduplicatedWithHr() {
+        PersonnelEmployeeDO employee = employee();
+        employee.setSiteManagerUserId(11L);
+        employeeMapper.updateById(employee);
+        when(adminUserApi.getUser(11L)).thenReturn(new AdminUserRespDTO().setId(11L).setStatus(0));
+        insertPermit(employee.getId(), 15, true);
+        assertEquals(1, service.scanAndNotifyExpiringPermits().sentOk());
+        PersonnelEmployeeDO other = employee();
+        other.setSiteManagerUserId(12L);
+        employeeMapper.updateById(other);
+        when(adminUserApi.getUser(12L)).thenReturn(new AdminUserRespDTO().setId(12L).setStatus(1));
+        insertPermit(other.getId(), 7, true);
+        assertEquals(1, service.scanAndNotifyExpiringPermits().sentOk());
+        verify(notifyApi, never()).sendSingleMessageToAdmin(argThat(req -> req.getUserId().equals(12L)));
+    }
+
+    @Test
+    void tenantOneRunCannotReadOrRefreshOrNotifyTenantTwo() {
+        PersonnelEmployeeVisaPermitDO own = insertPermit(employee().getId(), 7, true);
+        TenantContextHolder.setTenantId(2L);
+        PersonnelEmployeeVisaPermitDO foreign = insertPermit(employee().getId(), -1, true);
+        TenantContextHolder.setTenantId(1L);
+        assertEquals(1, service.scanAndNotifyExpiringPermits().sentOk());
+        assertEquals("EXPIRING", permitMapper.selectById(own.getId()).getProcessStatus());
+        assertEquals(List.of(own.getId()), service.getVisaPermitPage(new PersonnelVisaPermitPageReqVO())
+                .getList().stream().map(PersonnelEmployeeVisaPermitDO::getId).toList());
+        assertCode(VISA_PERMIT_NOT_EXISTS.getCode(), () -> service.promoteVisaPermit(foreign.getId()));
+        TenantContextHolder.setTenantId(2L);
+        assertEquals("VALID", permitMapper.selectById(foreign.getId()).getProcessStatus());
+        assertNull(permitMapper.selectById(foreign.getId()).getLastAlertThreshold());
+        verify(notifyApi, times(1)).sendSingleMessageToAdmin(any());
+    }
+
+    @Test
+    void readsHonorDataPermissionsAndScanIgnoresOnlyDataPermissions() {
+        PersonnelEmployeeDO employee = employee();
+        insertPermit(employee.getId(), 7, true);
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(Set.of(99L)).setSelf(false));
+        login();
+        assertTrue(service.getVisaPermitListByEmployee(employee.getId()).isEmpty());
+        assertEquals(0L, service.getVisaPermitPage(new PersonnelVisaPermitPageReqVO()).getTotal());
+        assertEquals(1, service.scanAndNotifyExpiringPermits().sentOk());
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.createVisaPermit(request(employee.getId(), "ENTRY_VISA", 20, false)));
+    }
+
+    @Test
+    void siteManagerCanEditOnlyOwnedEmployeesAndEmployeeLinkCannotChange() {
+        PersonnelEmployeeDO owned = employee();
+        owned.setSiteManagerUserId(7L);
+        employeeMapper.updateById(owned);
+        PersonnelEmployeeDO other = employee();
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setSelf(true).setDeptIds(Set.of()));
+        login();
+        PersonnelVisaPermitSaveReqVO req = request(owned.getId(), "WORK_PERMIT", 30, false);
+        Long id = service.createVisaPermit(req);
+        req.setId(id);
+        req.setEmployeeId(other.getId());
+        assertCode(VISA_PERMIT_EMPLOYEE_IMMUTABLE.getCode(), () -> service.updateVisaPermit(req));
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.createVisaPermit(request(other.getId(), "WORK_PERMIT", 30, false)));
+        req.setEmployeeId(owned.getId());
+        service.updateVisaPermit(req);
+        service.promoteVisaPermit(id);
+        service.deleteVisaPermit(id);
+        assertTrue(service.getVisaPermitListByEmployee(owned.getId()).isEmpty());
+    }
+
+    @Test
+    void serviceValidatesEnumsAndLengthsAndRequiresTenantForScanning() {
+        PersonnelVisaPermitSaveReqVO req = request(employee().getId(), "INVALID", 1, false);
+        assertThrows(ConstraintViolationException.class, () -> service.createVisaPermit(req));
+        req.setPermitCategory("WORK_PERMIT");
+        req.setPermitNo(" ");
+        assertThrows(ConstraintViolationException.class, () -> service.createVisaPermit(req));
+        req.setPermitNo("P1");
+        req.setEntryType("INVALID");
+        assertThrows(ConstraintViolationException.class, () -> service.createVisaPermit(req));
+        TenantContextHolder.clear();
+        assertThrows(NullPointerException.class, () -> service.scanAndNotifyExpiringPermits());
+    }
+
+    @Test
+    void responseMasksSnapshotAndSerializesSnowflakesAsStringsAndJobMatchesSeed() throws Exception {
+        var mapper = JsonMapper.builder().addModule(new YudaoJacksonAutoConfiguration().timestampSupportModuleBean()).build();
+        PersonnelVisaPermitRespVO response = new PersonnelVisaPermitRespVO();
+        response.setId(9_007_199_254_740_992L);
+        response.setEmployeeId(9_007_199_254_740_993L);
+        response.setPassportNoSnapshot("AB123456");
+        var json = mapper.readTree(mapper.writeValueAsString(response));
+        assertTrue(json.get("id").isString());
+        assertTrue(json.get("employeeId").isString());
+        assertEquals("AB****56", json.get("passportNoSnapshot").asString());
+        assertEquals("visaPermitExpiryAlertJob", VisaPermitExpiryAlertJob.class
+                .getAnnotation(org.springframework.stereotype.Component.class).value());
+        assertNotNull(VisaPermitExpiryAlertJob.class.getMethod("execute", String.class)
+                .getAnnotation(cn.iocoder.yudao.framework.tenant.core.job.TenantJob.class));
+    }
+
+    private static void login() {
+        TenantContextHolder.setTenantId(1L);
+        SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(7L).setUserType(UserTypeEnum.ADMIN.getValue()),
+                new org.springframework.mock.web.MockHttpServletRequest());
+    }
+
+    private static LocalDate today() {
+        return LocalDate.now(ZoneId.of("Africa/Niamey"));
+    }
+
+    private PersonnelEmployeeDO employee() {
+        PersonnelEmployeeDO employee = new PersonnelEmployeeDO();
+        employee.setDeptId(12L);
+        employee.setEnglishName("Test Employee");
+        employee.setNationality("Chinese");
+        employee.setPassportNo("PASS1234");
+        // The schema's natural key is unique; individual fixtures need separate passport numbers.
+        if (!employeeMapper.selectList().isEmpty()) {
+            employee.setPassportNo(null);
+        }
+        employeeMapper.insert(employee);
+        return employee;
+    }
+
+    private PersonnelVisaPermitSaveReqVO request(Long employeeId, String category, int days, boolean current) {
+        PersonnelVisaPermitSaveReqVO req = new PersonnelVisaPermitSaveReqVO();
+        req.setEmployeeId(employeeId);
+        req.setPermitCategory(category);
+        req.setExpiryDate(today().plusDays(days));
+        req.setIsCurrent(current);
+        req.setPermitNo("PERMIT1");
+        return req;
+    }
+
+    private PersonnelEmployeeVisaPermitDO insertPermit(Long employeeId, int days, boolean current) {
+        PersonnelEmployeeVisaPermitDO permit = BeanUtils.toBean(request(employeeId, "WORK_PERMIT", days, current), PersonnelEmployeeVisaPermitDO.class);
+        permit.setProcessStatus("VALID");
+        DataPermissionUtils.executeIgnore(() -> permitMapper.insert(permit));
+        return permit;
+    }
+
+    private void assertCode(Integer code, org.junit.jupiter.api.function.Executable action) {
+        assertEquals(code, assertThrows(ServiceException.class, action).getCode());
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    @org.springframework.context.annotation.EnableAspectJAutoProxy(proxyTargetClass = true)
+    static class PermissionTestConfiguration {
+        @Bean
+        @Lazy(false)
+        TenantLineInnerInterceptor tenantLineInnerInterceptor(MybatisPlusInterceptor interceptor) {
+            TenantLineInnerInterceptor inner = new TenantLineInnerInterceptor(new TenantDatabaseInterceptor(new TenantProperties()));
+            MyBatisUtils.addInterceptor(interceptor, inner, 0);
+            return inner;
+        }
+
+        @Bean
+        @Lazy(false)
+        DataPermissionRuleHandler permissionHandler(MybatisPlusInterceptor interceptor, PermissionCommonApi permissionApi) {
+            DataPermissionRuleHandler handler = new DataPermissionRuleHandler(new DataPermissionRuleFactoryImpl(
+                    List.of(new PersonnelDataPermissionRule(permissionApi))));
+            MyBatisUtils.addInterceptor(interceptor, new DataPermissionInterceptor(handler), 0);
+            return handler;
+        }
+    }
+}

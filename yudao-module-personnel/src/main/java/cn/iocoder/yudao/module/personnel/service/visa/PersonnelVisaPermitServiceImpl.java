@@ -1,0 +1,261 @@
+package cn.iocoder.yudao.module.personnel.service.visa;
+
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.datapermission.core.annotation.DataPermission;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.personnel.controller.admin.visa.vo.PersonnelVisaPermitPageReqVO;
+import cn.iocoder.yudao.module.personnel.controller.admin.visa.vo.PersonnelVisaPermitSaveReqVO;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.visa.PersonnelEmployeeVisaPermitDO;
+import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMapper;
+import cn.iocoder.yudao.module.personnel.dal.mysql.visa.PersonnelEmployeeVisaPermitMapper;
+import cn.iocoder.yudao.module.personnel.enums.EmploymentStatusEnum;
+import cn.iocoder.yudao.module.personnel.enums.PermitCategoryEnum;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
+import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
+import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.annotation.Validated;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.*;
+import static cn.iocoder.yudao.module.personnel.enums.PermitProcessStatusEnum.*;
+
+@Service
+@Validated
+@Slf4j
+public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitService {
+
+    private static final ZoneId ZONE = ZoneId.of("Africa/Niamey");
+
+    @Resource private PersonnelEmployeeVisaPermitMapper permitMapper;
+    @Resource private PersonnelEmployeeMapper employeeMapper;
+    @Resource private PersonnelAccessGuard accessGuard;
+    @Resource private AdminUserApi adminUserApi;
+    @Resource private NotifyMessageSendApi notifyMessageSendApi;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    @DataPermission(enable = false)
+    public Long createVisaPermit(PersonnelVisaPermitSaveReqVO reqVO) {
+        PersonnelEmployeeDO employee = accessGuard.assertCanEditVisaPermit(reqVO.getEmployeeId());
+        PersonnelEmployeeVisaPermitDO permit = BeanUtils.toBean(reqVO, PersonnelEmployeeVisaPermitDO.class);
+        permit.setId(null);
+        permit.setPassportNoSnapshot(employee.getPassportNo());
+        assertNoOtherCurrent(permit);
+        if (Boolean.TRUE.equals(permit.getIsCurrent())) {
+            permit.setProcessStatus(status(permit.getExpiryDate(), LocalDate.now(ZONE)));
+        }
+        permitMapper.insert(permit);
+        return permit.getId();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    @DataPermission(enable = false)
+    public void updateVisaPermit(PersonnelVisaPermitSaveReqVO reqVO) {
+        PersonnelEmployeeVisaPermitDO old = loadForWrite(reqVO.getId());
+        if (!Objects.equals(old.getEmployeeId(), reqVO.getEmployeeId())) {
+            throw exception(VISA_PERMIT_EMPLOYEE_IMMUTABLE);
+        }
+        PersonnelEmployeeVisaPermitDO update = BeanUtils.toBean(reqVO, PersonnelEmployeeVisaPermitDO.class);
+        assertNoOtherCurrent(update);
+        boolean resetAlert = !Objects.equals(old.getExpiryDate(), update.getExpiryDate())
+                || !Boolean.TRUE.equals(old.getIsCurrent()) && Boolean.TRUE.equals(update.getIsCurrent());
+        if (resetAlert) {
+            update.setProcessStatus(status(update.getExpiryDate(), LocalDate.now(ZONE)));
+        }
+        permitMapper.update(update, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
+                .eq(PersonnelEmployeeVisaPermitDO::getId, old.getId())
+                .set(update.getExpiryDate() == null, PersonnelEmployeeVisaPermitDO::getExpiryDate, null)
+                .set(resetAlert, PersonnelEmployeeVisaPermitDO::getLastAlertThreshold, null));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    @DataPermission(enable = false)
+    public void promoteVisaPermit(Long id) {
+        PersonnelEmployeeVisaPermitDO permit = loadForWrite(id);
+        permitMapper.update(null, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
+                .eq(PersonnelEmployeeVisaPermitDO::getEmployeeId, permit.getEmployeeId())
+                .eq(PersonnelEmployeeVisaPermitDO::getPermitCategory, permit.getPermitCategory())
+                .eq(PersonnelEmployeeVisaPermitDO::getIsCurrent, true)
+                .set(PersonnelEmployeeVisaPermitDO::getIsCurrent, false));
+        permitMapper.update(null, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
+                .eq(PersonnelEmployeeVisaPermitDO::getId, id)
+                .set(PersonnelEmployeeVisaPermitDO::getIsCurrent, true)
+                .set(PersonnelEmployeeVisaPermitDO::getProcessStatus, status(permit.getExpiryDate(), LocalDate.now(ZONE)))
+                .set(PersonnelEmployeeVisaPermitDO::getLastAlertThreshold, null));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    @DataPermission(enable = false)
+    public void deleteVisaPermit(Long id) {
+        loadForWrite(id);
+        permitMapper.deleteById(id);
+    }
+
+    private PersonnelEmployeeVisaPermitDO loadForWrite(Long id) {
+        PersonnelEmployeeVisaPermitDO permit = id == null ? null : permitMapper.selectById(id);
+        if (permit == null) {
+            throw exception(VISA_PERMIT_NOT_EXISTS);
+        }
+        // All visa mutations serialize on the parent, including the first permit in a category.
+        accessGuard.assertCanEditVisaPermit(permit.getEmployeeId());
+        permit = permitMapper.selectById(id);
+        if (permit == null) {
+            throw exception(VISA_PERMIT_NOT_EXISTS);
+        }
+        return permit;
+    }
+
+    private void assertNoOtherCurrent(PersonnelEmployeeVisaPermitDO permit) {
+        if (!Boolean.TRUE.equals(permit.getIsCurrent())) {
+            return;
+        }
+        PersonnelEmployeeVisaPermitDO current = permitMapper.selectCurrentByEmployeeIdAndCategory(
+                permit.getEmployeeId(), permit.getPermitCategory());
+        if (current != null && !Objects.equals(current.getId(), permit.getId())) {
+            throw exception(VISA_PERMIT_CURRENT_DUPLICATE);
+        }
+    }
+
+    @Override
+    public List<PersonnelEmployeeVisaPermitDO> getVisaPermitListByEmployee(Long employeeId) {
+        return permitMapper.selectList(new LambdaQueryWrapperX<PersonnelEmployeeVisaPermitDO>()
+                .eq(PersonnelEmployeeVisaPermitDO::getEmployeeId, employeeId)
+                .orderByDesc(PersonnelEmployeeVisaPermitDO::getId));
+    }
+
+    @Override
+    public PageResult<PersonnelEmployeeVisaPermitDO> getVisaPermitPage(PersonnelVisaPermitPageReqVO reqVO) {
+        return permitMapper.selectPage(reqVO);
+    }
+
+    @Override
+    @DataPermission(enable = false)
+    public ExpiryAlertResult scanAndNotifyExpiringPermits() {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        LocalDate today = LocalDate.now(ZONE);
+        Map<Long, PersonnelEmployeeDO> employees = employeeMapper.selectList(new LambdaQueryWrapperX<PersonnelEmployeeDO>()
+                        .eq(PersonnelEmployeeDO::getTenantId, tenantId)
+                        .eq(PersonnelEmployeeDO::getEmploymentStatus, EmploymentStatusEnum.ACTIVE.getStatus()))
+                .stream().collect(Collectors.toMap(PersonnelEmployeeDO::getId, Function.identity()));
+        if (employees.isEmpty()) {
+            return new ExpiryAlertResult(0, 0, 0, 0, adminUserApi.getActiveUserIdsByRoleCode("personnel_hr").isEmpty());
+        }
+        List<PersonnelEmployeeVisaPermitDO> permits = permitMapper.selectList(new LambdaQueryWrapperX<PersonnelEmployeeVisaPermitDO>()
+                .eq(PersonnelEmployeeVisaPermitDO::getTenantId, tenantId)
+                .in(PersonnelEmployeeVisaPermitDO::getEmployeeId, employees.keySet())
+                .eq(PersonnelEmployeeVisaPermitDO::getIsCurrent, true));
+        int refreshed = 0;
+        for (PersonnelEmployeeVisaPermitDO permit : permits) {
+            String status = status(permit.getExpiryDate(), today);
+            if (!status.equals(permit.getProcessStatus())) {
+                permitMapper.update(null, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
+                        .eq(PersonnelEmployeeVisaPermitDO::getId, permit.getId())
+                        .set(PersonnelEmployeeVisaPermitDO::getProcessStatus, status));
+                permit.setProcessStatus(status);
+                refreshed++;
+            }
+        }
+        Set<Long> hrIds = adminUserApi.getActiveUserIdsByRoleCode("personnel_hr");
+        int sentOk = 0;
+        int failed = 0;
+        int alerts = 0;
+        for (PersonnelEmployeeVisaPermitDO permit : permits) {
+            if (permit.getExpiryDate() == null || !List.of(VALID.getStatus(), EXPIRING.getStatus(), EXPIRED.getStatus())
+                    .contains(permit.getProcessStatus())) {
+                continue;
+            }
+            long days = ChronoUnit.DAYS.between(today, permit.getExpiryDate());
+            Integer threshold = threshold(days);
+            if (threshold == null || permit.getLastAlertThreshold() != null && threshold >= permit.getLastAlertThreshold()) {
+                continue;
+            }
+            PersonnelEmployeeDO employee = employees.get(permit.getEmployeeId());
+            Set<Long> recipients = new LinkedHashSet<>(hrIds);
+            if (employee.getSiteManagerUserId() != null) {
+                try {
+                    AdminUserRespDTO manager = adminUserApi.getUser(employee.getSiteManagerUserId());
+                    if (manager != null && CommonStatusEnum.ENABLE.getStatus().equals(manager.getStatus())) {
+                        recipients.add(manager.getId());
+                    }
+                } catch (Exception ex) {
+                    failed++;
+                    log.warn("[scanAndNotifyExpiringPermits][permitId={} managerId={} lookup failed]",
+                            permit.getId(), employee.getSiteManagerUserId(), ex);
+                }
+            }
+            int successCount = 0;
+            for (Long userId : recipients) {
+                try {
+                    NotifySendSingleToUserReqDTO message = new NotifySendSingleToUserReqDTO();
+                    message.setUserId(userId);
+                    message.setTemplateCode("personnel_visa_expiry_alert");
+                    message.setTemplateParams(Map.of(
+                            "employeeName", StrUtil.blankToDefault(employee.getChineseName(), StrUtil.nullToEmpty(employee.getEnglishName())),
+                            "permitCategory", PermitCategoryEnum.valueOf(permit.getPermitCategory()).getName(),
+                            "permitNo", StrUtil.nullToEmpty(permit.getPermitNo()),
+                            "expiryDate", permit.getExpiryDate().toString(),
+                            "daysRemaining", days));
+                    // A disabled template returns null without sending a message.
+                    if (notifyMessageSendApi.sendSingleMessageToAdmin(message) != null) {
+                        successCount++;
+                        sentOk++;
+                    } else {
+                        failed++;
+                    }
+                } catch (Exception ex) {
+                    failed++;
+                    log.warn("[scanAndNotifyExpiringPermits][permitId={} userId={} send failed]", permit.getId(), userId, ex);
+                }
+            }
+            if (successCount > 0) {
+                permitMapper.update(null, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
+                        .eq(PersonnelEmployeeVisaPermitDO::getId, permit.getId())
+                        .set(PersonnelEmployeeVisaPermitDO::getLastAlertThreshold, threshold));
+                alerts++;
+            }
+        }
+        return new ExpiryAlertResult(refreshed, sentOk, failed, alerts, hrIds.isEmpty());
+    }
+
+    private static String status(LocalDate expiryDate, LocalDate today) {
+        if (expiryDate == null) {
+            return VALID.getStatus();
+        }
+        long days = ChronoUnit.DAYS.between(today, expiryDate);
+        return days < 0 ? EXPIRED.getStatus() : days <= 30 ? EXPIRING.getStatus() : VALID.getStatus();
+    }
+
+    private static Integer threshold(long days) {
+        if (days <= 0) {
+            return 0;
+        }
+        for (int threshold : new int[]{7, 15, 30, 60}) {
+            if (days <= threshold) {
+                return threshold;
+            }
+        }
+        return null;
+    }
+}
