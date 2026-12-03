@@ -289,6 +289,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                         row.setEmployee(employee);
                         employee.setEmployeeNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getEmployeeNo()));
                         employee.setChinaIdNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getChinaIdNo()));
+                        validateChinaIdChecksum(employee.getChinaIdNo());
                         employee.setPassportNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getPassportNo()));
                         employee.setLocalIdNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getLocalIdNo()));
                         employee.setPlant(employee.getArea() == null ? null : (String) plants.get(employee.getArea()));
@@ -413,6 +414,23 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         }
         result.setStatus(result.getCandidates().isEmpty() ? "CREATE" : "CONFLICT_NEED_REVIEW");
         result.setReason(result.getCandidates().isEmpty() ? null : IMPORT_CONFLICT_UNRESOLVED.getMsg());
+    }
+
+    private void validateChinaIdChecksum(String id) {
+        if (id == null || id.length() != 18) {
+            return;
+        }
+        int[] weights = {7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2};
+        int sum = 0;
+        if (id.matches("[0-9]{17}[0-9X]")) {
+            for (int i = 0; i < weights.length; i++) {
+                sum += (id.charAt(i) - '0') * weights[i];
+            }
+            if (id.charAt(17) == "10X98765432".charAt(sum % 11)) {
+                return;
+            }
+        }
+        throw new IllegalArgumentException("身份证校验码无效，单元格可能被设置为数字格式，请设为文本并核对原始身份证号码");
     }
 
     private boolean canAccessDepartment(PersonnelEmployeeDO employee) {
