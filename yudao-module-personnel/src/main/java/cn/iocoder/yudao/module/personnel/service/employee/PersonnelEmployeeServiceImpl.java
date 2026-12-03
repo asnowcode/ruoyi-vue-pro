@@ -351,14 +351,19 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     }
 
     private void syncCamp(PersonnelEmployeeDO employee, String camp) {
-        if (camp == null || Objects.equals(employee.getLivingCamp(), camp) || !"Chinese".equals(employee.getNationality())) {
+        camp = StrUtil.trimToNull(camp);
+        if (!"Chinese".equals(employee.getNationality())
+                || (camp != null && Objects.equals(employee.getLivingCamp(), camp))) {
             return;
         }
         PersonnelEmployeeCnProfileDO profile = profileMapper.selectOne(PersonnelEmployeeCnProfileDO::getEmployeeId, employee.getId());
-        if (profile != null && Boolean.TRUE.equals(profile.getIsInProjectCountry())) {
-            if (StrUtil.isBlank(camp)) {
-                throw exception(CN_PROFILE_REPORTED_CAMP_REQUIRED);
-            }
+        if (profile == null) {
+            return;
+        }
+        if (Boolean.TRUE.equals(profile.getIsInProjectCountry()) && camp == null) {
+            throw exception(CN_PROFILE_REPORTED_CAMP_REQUIRED);
+        }
+        if (Boolean.TRUE.equals(profile.getIsInProjectCountry()) || camp == null) {
             profileMapper.update(null, new LambdaUpdateWrapper<PersonnelEmployeeCnProfileDO>()
                     .eq(PersonnelEmployeeCnProfileDO::getId, profile.getId())
                     .set(PersonnelEmployeeCnProfileDO::getReportedCampName, camp));
