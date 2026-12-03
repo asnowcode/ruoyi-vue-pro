@@ -45,6 +45,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDate;
@@ -68,7 +69,7 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
 
     @Resource private PersonnelVisaPermitService service;
     @Resource private PersonnelEmployeeMapper employeeMapper;
-    @Resource private PersonnelEmployeeVisaPermitMapper permitMapper;
+    @MockitoSpyBean private PersonnelEmployeeVisaPermitMapper permitMapper;
     @Resource private javax.sql.DataSource dataSource;
     @MockitoBean private PermissionCommonApi permissionApi;
     @MockitoBean private AdminUserApi adminUserApi;
@@ -230,6 +231,27 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
         assertEquals("EXPIRING", permitMapper.selectById(current.getId()).getProcessStatus());
         assertEquals("VALID", permitMapper.selectById(history.getId()).getProcessStatus());
         assertEquals("VALID", permitMapper.selectById(inactivePermit.getId()).getProcessStatus());
+    }
+
+    @Test
+    void passOneDoesNotOverwriteStatusAfterConcurrentExpiryEdit() {
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee().getId(), 5, true);
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        List<PersonnelEmployeeVisaPermitDO> snapshot = permitMapper.selectList();
+        doAnswer(invocation -> {
+            jdbc.update("UPDATE personnel_employee_visa_permit SET expiry_date = ?, process_status = 'VALID' WHERE id = ?",
+                    today().plusDays(90), permit.getId());
+            return snapshot;
+        }).when(permitMapper).selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+
+        var result = service.scanAndNotifyExpiringPermits();
+
+        PersonnelEmployeeVisaPermitDO saved = permitMapper.selectById(permit.getId());
+        assertEquals(today().plusDays(90), saved.getExpiryDate());
+        assertEquals("VALID", saved.getProcessStatus());
+        assertEquals(0, result.refreshed());
+        assertEquals(0, result.sentOk());
+        verify(notifyApi, never()).sendSingleMessageToAdmin(any());
     }
 
     @ParameterizedTest
