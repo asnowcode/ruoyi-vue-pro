@@ -42,6 +42,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -123,6 +124,52 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         update.setArea("UNMAPPED");
         service.updateEmployee(update);
         assertNull(service.getEmployee(id).getPlant());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"employeeNo,64", "passportNo,64", "localIdNo,64", "chinaIdNo,32"})
+    void createRejectsNaturalKeysThatExpandPastColumnWidth(String field, int maxLength) {
+        PersonnelEmployeeCreateReqVO req = createRequest(12L);
+        cn.hutool.core.util.ReflectUtil.setFieldValue(req, field, "ß".repeat(maxLength));
+
+        assertCode(1_055_100_012, () -> service.createEmployee(req));
+        assertEquals(0L, service.getEmployeePage(new PersonnelEmployeePageReqVO()).getTotal());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"employeeNo,64", "passportNo,64", "localIdNo,64", "chinaIdNo,32"})
+    void createAcceptsNaturalKeysThatExpandToColumnWidth(String field, int maxLength) {
+        PersonnelEmployeeCreateReqVO req = createRequest(12L);
+        cn.hutool.core.util.ReflectUtil.setFieldValue(req, field, "ß".repeat(maxLength / 2));
+
+        Long id = service.createEmployee(req);
+
+        assertEquals("S".repeat(maxLength),
+                cn.hutool.core.util.ReflectUtil.getFieldValue(service.getEmployee(id), field));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"employeeNo", "passportNo"})
+    void hrUpdateRejectsNaturalKeysThatExpandPastColumnWidth(String field) {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        PersonnelEmployeeUpdateReqVO req = updateRequest(employee);
+        cn.hutool.core.util.ReflectUtil.setFieldValue(req, field, "ß".repeat(64));
+
+        assertCode(1_055_100_012, () -> service.updateEmployee(req));
+        assertNull(cn.hutool.core.util.ReflectUtil.getFieldValue(service.getEmployee(employee.getId()), field));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"chinaIdNo,32", "localIdNo,64"})
+    void identityCorrectionRejectsNaturalKeysThatExpandPastColumnWidth(String field, int maxLength) {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        PersonnelEmployeeIdentityCorrectReqVO req = new PersonnelEmployeeIdentityCorrectReqVO();
+        req.setId(employee.getId());
+        req.setCorrectionReason("Correct source document");
+        cn.hutool.core.util.ReflectUtil.setFieldValue(req, field, "ß".repeat(maxLength));
+
+        assertCode(1_055_100_012, () -> service.correctIdentity(req));
+        assertNull(cn.hutool.core.util.ReflectUtil.getFieldValue(service.getEmployee(employee.getId()), field));
     }
 
     @Test
