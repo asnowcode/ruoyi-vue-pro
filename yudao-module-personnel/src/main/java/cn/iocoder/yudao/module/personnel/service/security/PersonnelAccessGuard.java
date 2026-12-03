@@ -26,6 +26,7 @@ public class PersonnelAccessGuard {
 
     public void assertCanImport(boolean commit) {
         assertPermission("personnel:employee:import");
+        assertPermission("personnel:employee:query-sensitive");
         if (commit && !Boolean.TRUE.equals(scope().getAll())
                 && !permissionApi.hasAnyRoles(loginUserId(), "personnel_hr")) {
             throw exception(EMPLOYEE_WRITE_ACCESS_DENIED);
