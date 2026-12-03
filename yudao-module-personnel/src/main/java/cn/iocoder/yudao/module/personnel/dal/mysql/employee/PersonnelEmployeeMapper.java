@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.personnel.dal.mysql.employee;
 import cn.hutool.core.collection.CollUtil;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.personnel.controller.admin.cnprofile.vo.PersonnelCnReportExcelVO;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.cnprofile.PersonnelEmployeeCnProfileDO;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
 import com.github.yulichang.wrapper.MPJLambdaWrapper;
@@ -10,7 +11,6 @@ import org.apache.ibatis.annotations.Mapper;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 
 @Mapper
 public interface PersonnelEmployeeMapper extends BaseMapperX<PersonnelEmployeeDO> {
@@ -37,11 +37,11 @@ public interface PersonnelEmployeeMapper extends BaseMapperX<PersonnelEmployeeDO
         }));
     }
 
-    default List<Map<String, Object>> selectCnReport() {
-        return selectJoinMaps(new MPJLambdaWrapper<PersonnelEmployeeDO>()
+    default List<PersonnelCnReportExcelVO> selectCnReport() {
+        return selectJoinList(PersonnelCnReportExcelVO.class, new MPJLambdaWrapper<PersonnelEmployeeDO>()
                 .selectAll(PersonnelEmployeeCnProfileDO.class)
                 .select(PersonnelEmployeeDO::getChineseName, PersonnelEmployeeDO::getEnglishName,
-                        PersonnelEmployeeDO::getSex, PersonnelEmployeeDO::getBirthDate,
+                        PersonnelEmployeeDO::getSex, PersonnelEmployeeDO::getBirthDate, PersonnelEmployeeDO::getBloodType,
                         PersonnelEmployeeDO::getChinaIdNo, PersonnelEmployeeDO::getPassportNo)
                 .innerJoin(PersonnelEmployeeCnProfileDO.class, PersonnelEmployeeCnProfileDO::getEmployeeId,
                         PersonnelEmployeeDO::getId)
