@@ -55,6 +55,7 @@ import static cn.iocoder.yudao.module.personnel.service.excel.adapter.RosterGene
 @Validated
 public class PersonnelImportServiceImpl implements PersonnelImportService {
 
+    private static final String OUT_OF_SCOPE_REASON = "匹配到无权访问的员工";
     private static final List<String> IDENTITY_FIELDS = List.of("chineseName", "englishName", "chinaIdNo",
             "localIdNo", "sex", "birthDate", "bloodType");
     private static final List<String> KEY_FIELDS = List.of("employeeNo", "chinaIdNo", "passportNo", "localIdNo");
@@ -143,13 +144,13 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 continue;
             }
             match(row);
+            if ("INVALID".equals(row.getResult().getStatus())) {
+                conflict(response, row, row.getResult().getReason());
+                continue;
+            }
             var old = expected.get(row.getResult().getRowIndex());
             if (old == null || !Objects.equals(old.getStatus(), row.getResult().getStatus())) {
                 conflict(response, row, IMPORT_CONCURRENT_MODIFICATION.getMsg());
-                continue;
-            }
-            if ("INVALID".equals(row.getResult().getStatus())) {
-                conflict(response, row, row.getResult().getReason());
                 continue;
             }
             if (resolution != null && resolution.getAction() == BIND_EMPLOYEE) {
@@ -165,6 +166,10 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 continue;
             }
             PersonnelEmployeeDO target = row.getMatched();
+            if (target != null && !canAccessDepartment(target)) {
+                conflict(response, row, OUT_OF_SCOPE_REASON);
+                continue;
+            }
             PersonnelEmployeeCnProfileDO profile = target == null ? null : getProfile(target.getId());
             if (!Objects.equals(old.getEmployeeId(), target == null ? null : target.getId())
                     || !Objects.equals(old.getEmployeeUpdateTime(), target == null ? null : time(target.getUpdateTime()))
@@ -290,6 +295,9 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                         String deptName = value(cells, cn ? "*部门名称" : "Department", "Dept", "部门", "部门名称");
                         row.setResolvedDeptId(ambiguousDepts.contains(deptName) ? null : depts.get(deptName));
                         match(row);
+                        if ("INVALID".equals(row.getResult().getStatus())) {
+                            return;
+                        }
                         employee.setDeptId(row.getResolvedDeptId() != null ? row.getResolvedDeptId()
                                 : row.getMatched() != null ? row.getMatched().getDeptId() : defaultDeptId);
                         if (employee.getDeptId() == null) {
@@ -369,6 +377,10 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
             }
             for (PersonnelEmployeeDO employee : matches) {
                 if (key.equals(ReflectUtil.getFieldValue(employee, field))) {
+                    if (!canAccessDepartment(employee)) {
+                        invalid(row, OUT_OF_SCOPE_REASON);
+                        return;
+                    }
                     row.setMatched(employee);
                     result.setEmployeeId(employee.getId());
                     result.setEmployeeUpdateTime(time(employee.getUpdateTime()));
@@ -387,6 +399,9 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 .and(q -> q.apply("LOWER(TRIM(chinese_name)) = {0}", lower(name))
                         .or().apply("LOWER(TRIM(english_name)) = {0}", lower(name))));
         for (PersonnelEmployeeDO employee : candidates) {
+            if (!canAccessDepartment(employee)) {
+                continue;
+            }
             var candidate = new PersonnelImportPreviewRespVO.Candidate();
             candidate.setEmployeeId(employee.getId());
             String candidateName = StrUtil.blankToDefault(employee.getChineseName(), employee.getEnglishName());
@@ -396,8 +411,20 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
             candidate.setCnProfileUpdateTime(profile == null ? null : time(profile.getUpdateTime()));
             result.getCandidates().add(candidate);
         }
-        result.setStatus(candidates.isEmpty() ? "CREATE" : "CONFLICT_NEED_REVIEW");
-        result.setReason(candidates.isEmpty() ? null : IMPORT_CONFLICT_UNRESOLVED.getMsg());
+        result.setStatus(result.getCandidates().isEmpty() ? "CREATE" : "CONFLICT_NEED_REVIEW");
+        result.setReason(result.getCandidates().isEmpty() ? null : IMPORT_CONFLICT_UNRESOLVED.getMsg());
+    }
+
+    private boolean canAccessDepartment(PersonnelEmployeeDO employee) {
+        try {
+            accessGuard.assertDepartmentScope(employee.getDeptId());
+            return true;
+        } catch (ServiceException ex) {
+            if (!EMPLOYEE_WRITE_ACCESS_DENIED.getCode().equals(ex.getCode())) {
+                throw ex;
+            }
+            return false;
+        }
     }
 
     private void write(ImportRow row) {
