@@ -199,6 +199,8 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
                 refreshed += permitMapper.update(null, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
                         .eq(PersonnelEmployeeVisaPermitDO::getId, permit.getId())
                         .eq(PersonnelEmployeeVisaPermitDO::getExpiryDate, permit.getExpiryDate())
+                        .eq(PersonnelEmployeeVisaPermitDO::getProcessStatus, permit.getProcessStatus())
+                        .eq(PersonnelEmployeeVisaPermitDO::getIsCurrent, true)
                         .set(PersonnelEmployeeVisaPermitDO::getProcessStatus, status));
             }
         }
