@@ -294,7 +294,10 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                         employee.setLocalIdNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getLocalIdNo()));
                         employee.setPlant(employee.getArea() == null ? null : (String) plants.get(employee.getArea()));
                         String deptName = value(cells, cn ? "*部门名称" : "Department", "Dept", "部门", "部门名称");
-                        row.setResolvedDeptId(ambiguousDepts.contains(deptName) ? null : depts.get(deptName));
+                        if (ambiguousDepts.contains(deptName)) {
+                            throw new IllegalArgumentException("部门名称不唯一");
+                        }
+                        row.setResolvedDeptId(depts.get(deptName));
                         match(row);
                         if ("INVALID".equals(row.getResult().getStatus())) {
                             return;
