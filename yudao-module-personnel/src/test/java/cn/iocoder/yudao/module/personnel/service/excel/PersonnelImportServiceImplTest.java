@@ -552,6 +552,20 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void naturalKeyUpdateDoesNotFetchNameCompanyReviewCandidates() throws Exception {
+        employee("Alice", "P1", "E1");
+        employee("Alice", "OTHER", "E2");
+        var file = file(ROSTER_1, 1, List.of(roster("Alice", "P1")));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        assertEquals("UPDATE", preview.getRows().getFirst().getStatus());
+        var result = service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview));
+        assertTrue(result.isSuccess());
+        assertEquals(1, result.getUpdated());
+        verify(employeeMapper, never()).selectList(argThat(query -> query != null
+                && query.getSqlSegment().contains("LOWER(TRIM(company))")));
+    }
+
+    @Test
     void departmentValidationRetainsEachRowErrorAndRefreshesBetweenRequests() throws Exception {
         List<String> headers = new ArrayList<>(ROSTER_1);
         headers.add("Department");

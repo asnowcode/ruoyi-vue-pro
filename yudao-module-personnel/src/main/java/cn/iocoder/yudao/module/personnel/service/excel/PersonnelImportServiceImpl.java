@@ -526,11 +526,17 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
             List<PersonnelEmployeeDO> incoming = chunk.stream()
                     .filter(row -> !"INVALID".equals(row.getResult().getStatus()))
                     .map(ImportRow::getEmployee).toList();
-            employeeMapper.selectListByNaturalKeys(keys(incoming, "employeeNo"), keys(incoming, "chinaIdNo"),
-                    keys(incoming, "passportNo"), keys(incoming, "localIdNo"))
-                    .forEach(employee -> data.employees.put(employee.getId(), employee));
+            List<PersonnelEmployeeDO> matched = employeeMapper.selectListByNaturalKeys(keys(incoming, "employeeNo"),
+                    keys(incoming, "chinaIdNo"), keys(incoming, "passportNo"), keys(incoming, "localIdNo"));
+            matched.forEach(employee -> data.employees.put(employee.getId(), employee));
+            Set<String> matchedKeys = new HashSet<>();
+            KEY_FIELDS.forEach(field -> keys(matched, field).forEach(key -> matchedKeys.add(field + ":" + key)));
             Set<NameCompany> names = new LinkedHashSet<>();
             for (PersonnelEmployeeDO employee : incoming) {
+                // Natural-key matches never use name/company review candidates.
+                if (KEY_FIELDS.stream().anyMatch(field -> matchedKeys.contains(field + ":" + ReflectUtil.getFieldValue(employee, field)))) {
+                    continue;
+                }
                 String name = lower(StrUtil.blankToDefault(employee.getChineseName(), employee.getEnglishName()));
                 String company = lower(employee.getCompany());
                 if (name != null && company != null) {
