@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS personnel_employee (
     position                    varchar(128) NULL,
     site_manager                varchar(64)  NULL,
 
-    -- 四、雇佣生命周期、倒班考勤与现场位置（C 档 /site-update 仅含其中 7 个现场运营字段）
+    -- 四、雇佣生命周期、倒班考勤与现场位置（其中 duty_status、shift_arrival_date、vacation_date、work_location、living_camp 属于 C 档；/site-update 另允许修改 phone_no、remarks）
     employment_status           varchar(32)  NOT NULL DEFAULT 'ACTIVE',
     duty_status                 varchar(32)  NULL,
     shift_arrival_date          date         NULL,
