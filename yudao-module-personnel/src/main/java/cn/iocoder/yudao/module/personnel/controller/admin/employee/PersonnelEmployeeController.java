@@ -15,6 +15,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 
 @Tag(name = "管理后台 - 人员花名册")
@@ -87,7 +90,9 @@ public class PersonnelEmployeeController {
     public CommonResult<PageResult<PersonnelEmployeePageRespVO>> getEmployeePage(@Valid PersonnelEmployeePageReqVO reqVO) {
         PageResult<PersonnelEmployeeDO> page = employeeService.getEmployeePage(reqVO);
         PageResult<PersonnelEmployeePageRespVO> response = BeanUtils.toBean(page, PersonnelEmployeePageRespVO.class);
-        response.getList().forEach(employee -> employee.setDeptPath(employeeService.getDeptPath(employee.getDeptId())));
+        Map<Long, String> deptPaths = new HashMap<>();
+        response.getList().forEach(employee -> employee.setDeptPath(
+                deptPaths.computeIfAbsent(employee.getDeptId(), employeeService::getDeptPath)));
         return success(response);
     }
 
