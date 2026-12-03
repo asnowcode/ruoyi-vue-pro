@@ -1,8 +1,6 @@
 package cn.iocoder.yudao.module.personnel.dal.mysql.employee;
 
 import cn.hutool.core.collection.CollUtil;
-import cn.iocoder.yudao.framework.common.pojo.PageParam;
-import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.cnprofile.PersonnelEmployeeCnProfileDO;
@@ -16,15 +14,6 @@ import java.util.Map;
 
 @Mapper
 public interface PersonnelEmployeeMapper extends BaseMapperX<PersonnelEmployeeDO> {
-
-    default PageResult<PersonnelEmployeeDO> selectPage(PageParam page, Collection<Long> deptIds) {
-        if (deptIds != null && deptIds.isEmpty()) {
-            return new PageResult<>(List.of(), 0L);
-        }
-        return selectPage(page, new LambdaQueryWrapperX<PersonnelEmployeeDO>()
-                .inIfPresent(PersonnelEmployeeDO::getDeptId, deptIds)
-                .orderByDesc(PersonnelEmployeeDO::getId));
-    }
 
     default List<PersonnelEmployeeDO> selectListByNaturalKeys(Collection<String> employeeNos,
             Collection<String> chinaIdNos, Collection<String> passportNos, Collection<String> localIdNos) {

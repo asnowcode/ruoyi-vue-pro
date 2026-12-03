@@ -1,6 +1,5 @@
 package cn.iocoder.yudao.module.personnel.dal.mysql.employee;
 
-import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.mybatis.core.util.MyBatisUtils;
 import cn.iocoder.yudao.framework.tenant.config.TenantProperties;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -60,15 +59,12 @@ class PersonnelEmployeeMapperTest extends BaseDbUnitTest {
     }
 
     @Test
-    void subtreePageAndNaturalKeyBatchLookups() {
+    void naturalKeyBatchLookups() {
         PersonnelEmployeeDO first = insertEmployee(12L, "EMP1");
         PersonnelEmployeeDO second = insertEmployee(13L, "EMP2");
         second.setPassportNo("P2");
         employeeMapper.updateById(second);
         insertEmployee(99L, "EMP3");
-        assertEquals(2L, employeeMapper.selectPage(new PageParam(), List.of(12L, 13L)).getTotal());
-        assertEquals(0L, employeeMapper.selectPage(new PageParam(), List.of()).getTotal());
-        assertEquals(3L, employeeMapper.selectPage(new PageParam(), (List<Long>) null).getTotal());
         assertEquals(2, employeeMapper.selectListByNaturalKeys(List.of(first.getEmployeeNo()),
                 List.of(), List.of("P2"), List.of()).size());
         assertTrue(employeeMapper.selectListByNaturalKeys(List.of(), null, List.of(), null).isEmpty());
