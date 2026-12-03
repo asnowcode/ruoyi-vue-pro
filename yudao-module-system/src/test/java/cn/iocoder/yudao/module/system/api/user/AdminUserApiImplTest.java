@@ -110,11 +110,19 @@ class AdminUserApiImplTest extends BaseMockitoUnitTest {
         verify(userService, never()).getUserByEmail(anyString());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"invalid", "a@", "   "})
+    void testCreateUserForEmployeeDropsMalformedEmail(String email) {
+        api.createUserForEmployee(createRequest().setEmail(email));
+
+        verify(userService).createUser(argThat(user -> user.getEmail() == null));
+    }
+
     @Test
-    void testCreateUserForEmployeeRejectsMalformedRetainedEmail() {
-        assertThrows(ConstraintViolationException.class,
-                () -> api.createUserForEmployee(createRequest().setEmail("invalid")));
-        verify(userService, never()).createUser(any());
+    void testCreateUserForEmployeeTrimsEmail() {
+        api.createUserForEmployee(createRequest().setEmail(" person@example.com "));
+
+        verify(userService).createUser(argThat(user -> "person@example.com".equals(user.getEmail())));
     }
 
     @Test
@@ -179,13 +187,22 @@ class AdminUserApiImplTest extends BaseMockitoUnitTest {
 
     @Test
     void testGetActiveUserIdsByRoleCode() {
-        when(roleService.getRoleByCode("personnel_hr")).thenReturn(new RoleDO().setId(3L));
+        when(roleService.getRoleByCode("personnel_hr")).thenReturn(new RoleDO().setId(3L).setStatus(CommonStatusEnum.ENABLE.getStatus()));
         when(permissionService.getUserRoleIdListByRoleId(Set.of(3L))).thenReturn(Set.of(1L, 2L));
         when(userService.getUserList(Set.of(1L, 2L))).thenReturn(List.of(
                 new AdminUserDO().setId(1L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
                 new AdminUserDO().setId(2L).setStatus(CommonStatusEnum.DISABLE.getStatus())));
 
         assertEquals(Set.of(1L), api.getActiveUserIdsByRoleCode("personnel_hr"));
+    }
+
+    @Test
+    void testGetActiveUserIdsByRoleCodeDisabledRole() {
+        when(roleService.getRoleByCode("personnel_hr")).thenReturn(new RoleDO().setId(3L)
+                .setStatus(CommonStatusEnum.DISABLE.getStatus()));
+
+        assertEquals(Set.of(), api.getActiveUserIdsByRoleCode("personnel_hr"));
+        verifyNoInteractions(permissionService, userService);
     }
 
     @Test
@@ -196,7 +213,7 @@ class AdminUserApiImplTest extends BaseMockitoUnitTest {
 
     @Test
     void testGetActiveUserIdsByRoleCodeNoUsers() {
-        when(roleService.getRoleByCode("personnel_hr")).thenReturn(new RoleDO().setId(3L));
+        when(roleService.getRoleByCode("personnel_hr")).thenReturn(new RoleDO().setId(3L).setStatus(CommonStatusEnum.ENABLE.getStatus()));
         when(permissionService.getUserRoleIdListByRoleId(Set.of(3L))).thenReturn(Set.of());
 
         assertEquals(Set.of(), api.getActiveUserIdsByRoleCode("personnel_hr"));
