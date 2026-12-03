@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.personnel.util;
 
 import cn.hutool.core.util.StrUtil;
 
+import java.text.Normalizer;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -15,7 +17,9 @@ public final class PersonnelCodeNormalizeUtils {
         if (value == null) {
             return null;
         }
-        return StrUtil.emptyToNull(value.replaceAll("[\\s\\p{Z}-]+", "").toUpperCase(Locale.ROOT));
+        // NFKC folds full-width letters/digits so Ｅ－12 and E-12 collide on the same key
+        return StrUtil.emptyToNull(Normalizer.normalize(value, Normalizer.Form.NFKC)
+                .replaceAll("[\\s\\p{Z}\\p{Pd}]+", "").toUpperCase(Locale.ROOT));
     }
 
     public static String normalizeNationality(String value) {
@@ -34,7 +38,11 @@ public final class PersonnelCodeNormalizeUtils {
         if (id == null || !id.matches("[0-9]{17}[0-9X]")) {
             return null;
         }
-        return LocalDate.parse(id.substring(6, 14), DateTimeFormatter.BASIC_ISO_DATE);
+        try {
+            return LocalDate.parse(id.substring(6, 14), DateTimeFormatter.BASIC_ISO_DATE);
+        } catch (DateTimeException e) {
+            return null; // impossible date: caller falls back like a missing 18-digit ID
+        }
     }
 
 }
