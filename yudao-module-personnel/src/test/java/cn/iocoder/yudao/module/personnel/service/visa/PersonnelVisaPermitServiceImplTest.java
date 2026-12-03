@@ -127,6 +127,26 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
         assertEquals(days < 0 ? "EXPIRED" : days <= 30 ? "EXPIRING" : "VALID", permit.getProcessStatus());
     }
 
+    @Test
+    void promotionUpdatesAuditFieldsOnBothDemotedAndPromotedPermits() {
+        PersonnelEmployeeDO employee = employee();
+        Long old = service.createVisaPermit(request(employee.getId(), "WORK_PERMIT", 90, true));
+        Long next = service.createVisaPermit(request(employee.getId(), "WORK_PERMIT", 7, false));
+        var originalTime = java.time.LocalDateTime.of(2000, 1, 1, 0, 0);
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        jdbc.update("UPDATE personnel_employee_visa_permit SET update_time = ?, updater = 'previous' WHERE id IN (?, ?)",
+                originalTime, old, next);
+
+        service.promoteVisaPermit(next);
+
+        for (Long id : List.of(old, next)) {
+            PersonnelEmployeeVisaPermitDO saved = permitMapper.selectById(id);
+            assertAll("permit " + id,
+                    () -> assertTrue(saved.getUpdateTime().isAfter(originalTime)),
+                    () -> assertEquals("7", saved.getUpdater()));
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"APPLYING", "CANCELLED", "NO_EXPIRY"})
     void promoteRejectsPermitsThatCannotReceiveExpiryAlerts(String state) {
