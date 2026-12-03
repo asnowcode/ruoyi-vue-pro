@@ -84,7 +84,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
             "市、区县、街道、小区等具体地址", "*人事关系所在单位", "出国日期", "*轮休周期", "备注", "Passportnumber", "单位", "位置", "备注");
 
     @Resource private PersonnelImportService service;
-    @Resource private PersonnelEmployeeMapper employeeMapper;
+    @MockitoSpyBean private PersonnelEmployeeMapper employeeMapper;
     @MockitoSpyBean private PersonnelEmployeeCnProfileMapper profileMapper;
     @MockitoBean private PermissionCommonApi permissionApi;
     @MockitoBean private DeptService deptService;
@@ -385,6 +385,46 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         assertEquals(0, result.getCreated());
         assertEquals(0L, employeeMapper.selectCount());
         assertEquals(0L, profileMapper.selectCount());
+    }
+
+    @Test
+    void matchingReadsGrowBy200RowChunksInPreviewAndCommit() throws Exception {
+        var rows = new ArrayList<Map<String, String>>();
+        for (int i = 0; i < 401; i++) {
+            rows.add(cn("员工" + i, "P" + i));
+        }
+        var file = file(CN, 6, rows);
+        List<Long> previewReads = new ArrayList<>();
+        List<Long> commitReads = new ArrayList<>();
+        for (int pass = 0; pass < 2; pass++) {
+            clearInvocations(employeeMapper, profileMapper);
+            var preview = service.previewImport(file, "CNPC_CN_REPORT", 12L);
+            previewReads.add(matchingReads());
+            String status = pass == 0 ? "CREATE" : "UPDATE";
+            assertTrue(preview.getRows().stream().allMatch(row -> status.equals(row.getStatus())));
+            clearInvocations(employeeMapper, profileMapper);
+            var result = service.commitImport(file, "CNPC_CN_REPORT", 12L, payload(preview));
+            commitReads.add(matchingReads());
+            assertTrue(result.isSuccess(), result.toString());
+            assertEquals(401, pass == 0 ? result.getCreated() : result.getUpdated());
+        }
+        System.out.printf("401-row matching reads: preview=%s, commit=%s%n", previewReads, commitReads);
+        assertAll(
+                () -> assertTrue(previewReads.stream().allMatch(count -> count <= 3 * 6), previewReads.toString()),
+                () -> assertTrue(commitReads.stream().allMatch(count -> count <= 3 * 12), commitReads.toString()));
+        assertEquals(401L, employeeMapper.selectCount());
+        assertEquals(401L, profileMapper.selectCount());
+    }
+
+    private long matchingReads() {
+        return List.of(employeeMapper, profileMapper).stream()
+                .flatMap(mapper -> mockingDetails(mapper).getInvocations().stream())
+                .filter(call -> switch (call.getMethod().getName()) {
+                    case "selectListByNaturalKeys" -> true;
+                    case "selectList" -> call.getArguments().length == 1;
+                    case "selectOne" -> call.getArguments().length == 2;
+                    default -> false;
+                }).count();
     }
 
     @Test
