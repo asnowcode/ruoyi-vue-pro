@@ -153,6 +153,49 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         verifyNoInteractions(adminUserApi);
     }
 
+    @ParameterizedTest
+    @CsvSource({"ROSTER_GENERAL, false", "ROSTER_GENERAL, true", "CNPC_CN_REPORT, false"})
+    void importsHeadersWithWhitespaceAndAsciiCaseVariants(String template, boolean lowercase) throws Exception {
+        boolean cnReport = "CNPC_CN_REPORT".equals(template);
+        List<String> original = new ArrayList<>(cnReport ? CN.subList(0, 22) : ROSTER_1);
+        Map<String, String> data = cnReport ? cn("张三", "CN1") : roster("Alice", "P1");
+        if (cnReport) {
+            data.put(CN.get(0), "非中石油");
+            data.put(CN.get(1), "Enterprise");
+        } else {
+            original.add("Department");
+            data.put("Department", "Production");
+            data.put("Living Camp", "Camp A");
+            data.put("Oversees Security Training", "Passed");
+        }
+        List<String> headers = new ArrayList<>();
+        Map<String, String> cells = new HashMap<>();
+        for (String header : original) {
+            String variant = " \t" + header.replaceAll("\\s+", "  \t ") + "  ";
+            if (lowercase) {
+                variant = variant.toLowerCase(Locale.ROOT);
+            }
+            headers.add(variant);
+            cells.put(variant, data.get(header));
+        }
+        var file = file(headers, cnReport ? 6 : 3, List.of(cells));
+        var preview = assertDoesNotThrow(() -> service.previewImport(file, template, null));
+        assertEquals("CREATE", preview.getRows().getFirst().getStatus());
+        assertTrue(service.commitImport(file, template, null, payload(preview)).isSuccess());
+        var employee = employeeMapper.selectList().getFirst();
+        assertEquals(12L, employee.getDeptId());
+        assertEquals(cnReport ? "CN1" : "P1", employee.getPassportNo());
+        if (cnReport) {
+            var profile = profileMapper.selectList().getFirst();
+            assertEquals("Enterprise", profile.getEnterpriseName());
+            assertEquals("clean remark", profile.getRemarks());
+        } else {
+            assertEquals("Alice", employee.getEnglishName());
+            assertEquals("Camp A", employee.getLivingCamp());
+            assertEquals("Passed", employee.getOverseasSecurityTraining());
+        }
+    }
+
     @Test
     void supportsOverseasAliasAndForeignIdentityRouting() throws Exception {
         List<String> headers = new ArrayList<>(ROSTER_1);
