@@ -29,8 +29,6 @@ import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dict.DictDataApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserSyncOrgReqDTO;
-import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO;
-import cn.iocoder.yudao.module.system.service.dept.DeptService;
 import jakarta.annotation.Resource;
 import jakarta.validation.Validator;
 import lombok.Data;
@@ -68,7 +66,6 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     @Resource private PersonnelAccessGuard accessGuard;
     @Resource private PermissionCommonApi permissionApi;
     @Resource private PersonnelCnProfileService profileService;
-    @Resource private DeptService deptService;
     @Resource private DeptApi deptApi;
     @Resource private AdminUserApi adminUserApi;
     @Resource private DictDataApi dictDataApi;
@@ -248,13 +245,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         RosterGeneralExcelAdapter roster = new RosterGeneralExcelAdapter();
         CnpcCnReportExcelAdapter report = new CnpcCnReportExcelAdapter();
         List<ImportRow> rows = new ArrayList<>();
-        Map<String, Long> depts = new HashMap<>();
-        Set<String> ambiguousDepts = new HashSet<>();
-        for (var dept : deptService.getDeptList(new DeptListReqVO())) {
-            if (depts.putIfAbsent(dept.getName(), dept.getId()) != null) {
-                ambiguousDepts.add(dept.getName());
-            }
-        }
+        Set<String> deptNames = new HashSet<>();
         Map<String, String> attributes = new HashMap<>();
         if (cn) {
             for (var dict : dictDataApi.getDictDataList("personnel_cn_attribute")) {
@@ -289,6 +280,10 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                             cells.put(header, data.get(index));
                         }
                     });
+                    String deptName = value(cells, cn ? "*部门名称" : "Department", "Dept", "部门", "部门名称");
+                    if (deptName != null) {
+                        deptNames.add(deptName);
+                    }
                     try {
                         PersonnelEmployeeDO employee = cn ? report.adaptEmployee(cells) : roster.adapt(cells);
                         row.setEmployee(employee);
@@ -298,11 +293,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                         employee.setPassportNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getPassportNo()));
                         employee.setLocalIdNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getLocalIdNo()));
                         employee.setPlant(employee.getArea() == null ? null : (String) plants.get(employee.getArea()));
-                        String deptName = value(cells, cn ? "*部门名称" : "Department", "Dept", "部门", "部门名称");
-                        if (ambiguousDepts.contains(deptName)) {
-                            throw new IllegalArgumentException("部门名称不唯一");
-                        }
-                        row.setResolvedDeptId(depts.get(deptName));
+                        row.setDeptName(deptName);
                         if (cn) {
                             PersonnelEmployeeCnProfileDO profile = report.adaptProfile(cells);
                             row.setProfile(profile);
@@ -329,9 +320,20 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         if (rows.isEmpty()) {
             throw exception(IMPORT_FILE_INVALID);
         }
+        Map<String, Long> depts = new HashMap<>();
+        Set<String> ambiguousDepts = new HashSet<>();
+        for (var dept : deptApi.getDeptListByNames(deptNames)) {
+            if (depts.putIfAbsent(dept.getName(), dept.getId()) != null) {
+                ambiguousDepts.add(dept.getName());
+            }
+        }
         Map<String, RuntimeException> attributeValidations = new HashMap<>();
         MatchData matches = prefetch(rows, List.of());
         for (ImportRow row : rows) {
+            if (ambiguousDepts.contains(row.getDeptName())) {
+                invalid(row, "部门名称不唯一");
+            }
+            row.setResolvedDeptId(depts.get(row.getDeptName()));
             match(row, matches, scope);
             if ("INVALID".equals(row.getResult().getStatus())) {
                 continue;
@@ -646,6 +648,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         private PersonnelEmployeeDO employee;
         private PersonnelEmployeeCnProfileDO profile;
         private PersonnelEmployeeDO matched;
+        private String deptName;
         private Long resolvedDeptId;
         private boolean skip;
     }

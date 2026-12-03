@@ -28,8 +28,7 @@ import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dict.DictDataApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
-import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
-import cn.iocoder.yudao.module.system.service.dept.DeptService;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.DataPermissionInterceptor;
@@ -87,7 +86,6 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     @MockitoSpyBean private PersonnelEmployeeMapper employeeMapper;
     @MockitoSpyBean private PersonnelEmployeeCnProfileMapper profileMapper;
     @MockitoBean private PermissionCommonApi permissionApi;
-    @MockitoBean private DeptService deptService;
     @MockitoBean private DeptApi deptApi;
     @MockitoBean private DictDataApi dictDataApi;
     @MockitoBean private ConfigApi configApi;
@@ -99,10 +97,10 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         login();
         when(permissionApi.hasAnyPermissions(eq(7L), anyString())).thenReturn(true);
         when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
-        DeptDO dept = new DeptDO();
+        DeptRespDTO dept = new DeptRespDTO();
         dept.setId(12L);
         dept.setName("Production");
-        when(deptService.getDeptList(any(cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO.class)))
+        when(deptApi.getDeptListByNames(anyCollection()))
                 .thenReturn(List.of(dept));
         when(dictDataApi.getDictDataList("personnel_cn_attribute"))
                 .thenReturn(List.of(new DictDataRespDTO().setValue("CNPC").setLabel("中石油"),
@@ -362,13 +360,13 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         if (existing) {
             employee("Alice", "P1", "E1");
         }
-        DeptDO first = new DeptDO();
+        DeptRespDTO first = new DeptRespDTO();
         first.setId(12L);
         first.setName("一班");
-        DeptDO second = new DeptDO();
+        DeptRespDTO second = new DeptRespDTO();
         second.setId(13L);
         second.setName("一班");
-        when(deptService.getDeptList(any(cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO.class)))
+        when(deptApi.getDeptListByNames(anyCollection()))
                 .thenReturn(List.of(first, second));
         boolean cnReport = "CNPC_CN_REPORT".equals(template);
         List<String> headers = new ArrayList<>(cnReport ? CN : ROSTER_1);
@@ -688,13 +686,13 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     void departmentValidationRetainsEachRowErrorAndRefreshesBetweenRequests() throws Exception {
         List<String> headers = new ArrayList<>(ROSTER_1);
         headers.add("Department");
-        DeptDO disabled = new DeptDO();
+        DeptRespDTO disabled = new DeptRespDTO();
         disabled.setId(99L);
         disabled.setName("Disabled");
-        DeptDO enabled = new DeptDO();
+        DeptRespDTO enabled = new DeptRespDTO();
         enabled.setId(12L);
         enabled.setName("Production");
-        when(deptService.getDeptList(any(cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO.class)))
+        when(deptApi.getDeptListByNames(anyCollection()))
                 .thenReturn(List.of(enabled, disabled));
         var first = roster("Alice", "P1");
         first.put("Department", "Disabled");
@@ -961,10 +959,10 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         employee.setCompany("Company");
         employee.setUserId(92L);
         employeeMapper.updateById(employee);
-        DeptDO dept = new DeptDO();
+        DeptRespDTO dept = new DeptRespDTO();
         dept.setId(13L);
         dept.setName("New department");
-        when(deptService.getDeptList(any(cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO.class)))
+        when(deptApi.getDeptListByNames(anyCollection()))
                 .thenReturn(List.of(dept));
         List<String> headers = new ArrayList<>(ROSTER_1);
         headers.add("Department");
