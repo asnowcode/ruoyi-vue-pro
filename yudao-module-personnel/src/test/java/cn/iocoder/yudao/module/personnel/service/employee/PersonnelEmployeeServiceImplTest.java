@@ -472,6 +472,54 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals("Camp A", service.getEmployee(employee.getId()).getLivingCamp());
     }
 
+    @ParameterizedTest
+    @CsvSource({"110105************,AB123456", "110105199001011234,AB****56"})
+    void identityCorrectionRejectsMaskedNumbersWithoutChangingEmployee(String chinaIdNo, String localIdNo) {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employee.setChinaIdNo("110105198001011234");
+        employee.setLocalIdNo("CD123456");
+        employeeMapper.updateById(employee);
+        PersonnelEmployeeIdentityCorrectReqVO req = new PersonnelEmployeeIdentityCorrectReqVO();
+        req.setId(employee.getId());
+        req.setChinaIdNo(chinaIdNo);
+        req.setLocalIdNo(localIdNo);
+        req.setBloodType("O");
+        req.setCorrectionReason("Correct source document");
+
+        assertCode(1_055_100_014, () -> service.correctIdentity(req));
+
+        PersonnelEmployeeDO saved = service.getEmployee(employee.getId());
+        assertEquals("110105198001011234", saved.getChinaIdNo());
+        assertEquals("CD123456", saved.getLocalIdNo());
+        assertEquals(employee.getBloodType(), saved.getBloodType());
+    }
+
+    @Test
+    void identityCorrectionAcceptsRealNumbersAndPreservesOmittedNumbers() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        PersonnelEmployeeIdentityCorrectReqVO req = new PersonnelEmployeeIdentityCorrectReqVO();
+        req.setId(employee.getId());
+        req.setChinaIdNo("110105199001011234");
+        req.setLocalIdNo(" ab-12 3456 ");
+        req.setCorrectionReason("Correct source document");
+
+        service.correctIdentity(req);
+
+        PersonnelEmployeeDO saved = service.getEmployee(employee.getId());
+        assertEquals("110105199001011234", saved.getChinaIdNo());
+        assertEquals("AB123456", saved.getLocalIdNo());
+        req.setChinaIdNo(null);
+        req.setLocalIdNo(null);
+        req.setBloodType("O");
+
+        service.correctIdentity(req);
+
+        saved = service.getEmployee(employee.getId());
+        assertEquals("110105199001011234", saved.getChinaIdNo());
+        assertEquals("AB123456", saved.getLocalIdNo());
+        assertEquals("O", saved.getBloodType());
+    }
+
     @Test
     void identityCorrectionRequiresReasonAndPermissionAndSynchronizesOnlySex() {
         PersonnelEmployeeDO employee = insertEmployee(12L);
