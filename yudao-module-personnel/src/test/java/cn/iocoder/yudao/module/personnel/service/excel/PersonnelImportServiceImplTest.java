@@ -326,6 +326,37 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"ROSTER_GENERAL", "CNPC_CN_REPORT"})
+    void departmentLookupUsesOnlyDistinctSheetNamesOncePerRequest(String template) throws Exception {
+        boolean cnReport = "CNPC_CN_REPORT".equals(template);
+        List<String> headers = new ArrayList<>(cnReport ? CN : ROSTER_1);
+        String deptHeader = cnReport ? "*部门名称" : "Department";
+        if (!cnReport) {
+            headers.add(deptHeader);
+        }
+        List<Map<String, String>> data = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            var row = cnReport ? cn("员工" + i, "P" + i) : roster("Employee" + i, "P" + i);
+            row.put(deptHeader, switch (i) {
+                case 0, 2 -> "Production";
+                case 1 -> "Unknown";
+                default -> cnReport ? "Production" : "";
+            });
+            data.add(row);
+        }
+        var file = file(headers, 1, data);
+        var preview = service.previewImport(file, template, 12L);
+        assertEquals(List.of("CREATE", "CREATE", "CREATE", "CREATE"),
+                preview.getRows().stream().map(PersonnelImportPreviewRespVO.Row::getStatus).toList());
+        verify(deptApi).getDeptListByNames(argThat(names -> names.size() == 2
+                && new HashSet<>(names).equals(Set.of("Production", "Unknown"))));
+        clearInvocations(deptApi);
+        assertTrue(service.commitImport(file, template, 12L, payload(preview)).isSuccess());
+        verify(deptApi).getDeptListByNames(argThat(names -> names.size() == 2
+                && new HashSet<>(names).equals(Set.of("Production", "Unknown"))));
+    }
+
+    @ParameterizedTest
     @CsvSource({"ROSTER_GENERAL, false", "ROSTER_GENERAL, true", "CNPC_CN_REPORT, false", "CNPC_CN_REPORT, true"})
     void ambiguousDepartmentIsInvalidEvenWithMatchedOrDefaultDepartment(String template, boolean existing) throws Exception {
         if (existing) {
