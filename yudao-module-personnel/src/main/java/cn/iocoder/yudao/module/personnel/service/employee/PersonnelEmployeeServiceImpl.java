@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.personnel.dal.mysql.visa.PersonnelEmployeeVisaPer
 import cn.iocoder.yudao.module.personnel.enums.EmploymentStatusEnum;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
 import cn.iocoder.yudao.module.personnel.util.PersonnelCodeNormalizeUtils;
+import cn.iocoder.yudao.module.personnel.util.PersonnelSensitiveFieldUtils;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.RoleApi;
@@ -91,7 +92,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         accessGuard.assertDepartmentScope(reqVO.getDeptId());
         accessGuard.assertCanAssignSiteManager(old.getSiteManagerUserId(), reqVO.getSiteManagerUserId());
         validateOrganization(reqVO.getDeptId(), old.getSiteManagerUserId(), reqVO.getSiteManagerUserId());
-        PersonnelEmployeeDO update = BeanUtils.toBean(reqVO, PersonnelEmployeeDO.class);
+        PersonnelEmployeeDO update = toFormUpdate(reqVO, old);
         normalize(update);
         if (!Objects.equals(old.getArea(), update.getArea())
                 && (update.getPlant() == null || Objects.equals(old.getPlant(), update.getPlant()))) {
@@ -109,7 +110,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     @Transactional(rollbackFor = Exception.class)
     public void siteUpdateEmployee(PersonnelEmployeeSiteUpdateReqVO reqVO) {
         PersonnelEmployeeDO old = accessGuard.assertCanSiteEditEmployee(reqVO.getId());
-        PersonnelEmployeeDO update = BeanUtils.toBean(reqVO, PersonnelEmployeeDO.class);
+        PersonnelEmployeeDO update = toFormUpdate(reqVO, old);
         update.setDutyStatus(StrUtil.trimToNull(update.getDutyStatus()));
         update.setWorkLocation(StrUtil.trimToNull(update.getWorkLocation()));
         update.setLivingCamp(StrUtil.trimToNull(update.getLivingCamp()));
@@ -289,6 +290,13 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             disableAccount(employee);
         }
         setAccount(employee.getId(), null);
+    }
+
+    private PersonnelEmployeeDO toFormUpdate(Object form, PersonnelEmployeeDO old) {
+        PersonnelEmployeeDO update = BeanUtils.toBean(form, PersonnelEmployeeDO.class);
+        update.setPhoneNo(PersonnelSensitiveFieldUtils.keepStoredIfMasked(update.getPhoneNo(), old.getPhoneNo()));
+        update.setPassportNo(PersonnelSensitiveFieldUtils.keepStoredIfMasked(update.getPassportNo(), old.getPassportNo()));
+        return update;
     }
 
     private void updateForm(PersonnelEmployeeDO update, Class<?> formType) {
