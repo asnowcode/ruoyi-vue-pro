@@ -208,6 +208,35 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void concurrentScansSendTheSameThresholdOnlyOnce() throws Exception {
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee().getId(), 30, true);
+        permitMapper.updateById(new PersonnelEmployeeVisaPermitDO().setId(permit.getId()).setProcessStatus("EXPIRING"));
+        CountDownLatch bothScansRead = new CountDownLatch(2);
+        when(adminUserApi.getActiveUserIdsByRoleCode("personnel_hr")).thenAnswer(invocation -> {
+            bothScansRead.countDown();
+            assertTrue(bothScansRead.await(5, TimeUnit.SECONDS));
+            return Set.of(11L);
+        });
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var futures = java.util.stream.IntStream.range(0, 2).mapToObj(index -> executor.submit(() -> {
+                login();
+                try {
+                    return service.scanAndNotifyExpiringPermits();
+                } finally {
+                    tearDown();
+                }
+            })).toList();
+            int sentOk = 0;
+            for (var future : futures) {
+                sentOk += future.get(15, TimeUnit.SECONDS).sentOk();
+            }
+            assertEquals(1, sentOk);
+        }
+        verify(notifyApi).sendSingleMessageToAdmin(any());
+        assertEquals(30, permitMapper.selectById(permit.getId()).getLastAlertThreshold());
+    }
+
+    @Test
     void progressesOnlyToSmallerThresholdAndDoesNotSendOutsideSixtyDays() {
         PersonnelEmployeeVisaPermitDO permit = insertPermit(employee().getId(), 61, true);
         assertEquals(0, service.scanAndNotifyExpiringPermits().sentOk());
