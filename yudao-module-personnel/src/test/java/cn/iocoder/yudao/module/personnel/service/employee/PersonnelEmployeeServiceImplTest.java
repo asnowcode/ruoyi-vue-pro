@@ -400,6 +400,57 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         verify(adminUserApi, times(3)).disableUserAndRevokeTokens(101L);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"provision", "bind", "unbind", "delete"})
+    void accountChangesAdvanceEmployeeAuditFields(String action) {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        java.time.LocalDateTime before = java.time.LocalDateTime.of(2020, 1, 1, 0, 0);
+        jdbcTemplate.update("UPDATE personnel_employee SET user_id = ?, update_time = ?, updater = 'old' WHERE id = ?",
+                action.equals("unbind") || action.equals("delete") ? 101L : null, before, employee.getId());
+        when(adminUserApi.createUserForEmployee(any())).thenReturn(101L);
+        when(roleApi.getRole(21L)).thenReturn(new RoleRespDTO().setId(21L).setCode("hr").setStatus(0));
+        when(adminUserApi.getUser(101L)).thenReturn(new AdminUserRespDTO().setId(101L).setDeptId(12L).setStatus(0));
+
+        switch (action) {
+            case "provision" -> service.provisionSystemAccount(provisionRequest(employee.getId()));
+            case "bind" -> {
+                PersonnelBindAccountReqVO req = new PersonnelBindAccountReqVO();
+                req.setEmployeeId(employee.getId());
+                req.setUserId(101L);
+                service.bindSystemAccount(req);
+            }
+            case "unbind" -> {
+                PersonnelUnbindAccountReqVO req = new PersonnelUnbindAccountReqVO();
+                req.setEmployeeId(employee.getId());
+                service.unbindSystemAccount(req);
+            }
+            case "delete" -> service.deleteEmployee(employee.getId());
+        }
+
+        assertTrue(jdbcTemplate.queryForObject("SELECT update_time FROM personnel_employee WHERE id = ?",
+                java.time.LocalDateTime.class, employee.getId()).isAfter(before));
+        assertEquals("7", jdbcTemplate.queryForObject("SELECT updater FROM personnel_employee WHERE id = ?",
+                String.class, employee.getId()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void campSynchronizationAdvancesProfileAuditFields(boolean inCountry) {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        PersonnelEmployeeCnProfileDO profile = insertProfile(employee.getId());
+        java.time.LocalDateTime before = java.time.LocalDateTime.of(2020, 1, 1, 0, 0);
+        jdbcTemplate.update("UPDATE personnel_employee_cn_profile SET is_in_project_country = ?, update_time = ?, updater = 'old' WHERE id = ?",
+                inCountry, before, profile.getId());
+        PersonnelEmployeeUpdateReqVO req = updateRequest(employee);
+        req.setLivingCamp(inCountry ? "Camp B" : null);
+
+        service.updateEmployee(req);
+
+        PersonnelEmployeeCnProfileDO saved = profileMapper.selectById(profile.getId());
+        assertTrue(saved.getUpdateTime().isAfter(before));
+        assertEquals("7", saved.getUpdater());
+    }
+
     @Test
     void adminDisableFailureLeavesEmployeeAndChildrenUntouched() {
         PersonnelEmployeeDO employee = insertEmployee(12L);
