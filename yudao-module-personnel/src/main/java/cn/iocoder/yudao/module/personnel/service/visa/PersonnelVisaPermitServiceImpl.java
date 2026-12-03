@@ -207,7 +207,11 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
         Set<Long> hrIds = adminUserApi.getActiveUserIdsByRoleCode("personnel_hr");
         Map<Long, DeptDataPermissionRespDTO> hrScopes = new LinkedHashMap<>();
         for (Long hrId : hrIds) {
-            hrScopes.put(hrId, permissionApi.getDeptDataPermission(hrId));
+            try {
+                hrScopes.put(hrId, permissionApi.getDeptDataPermission(hrId));
+            } catch (Exception ex) {
+                log.warn("[scanAndNotifyExpiringPermits][hrUserId={} scope lookup failed, skipped]", hrId, ex);
+            }
         }
         int sentOk = 0;
         int failed = 0;
