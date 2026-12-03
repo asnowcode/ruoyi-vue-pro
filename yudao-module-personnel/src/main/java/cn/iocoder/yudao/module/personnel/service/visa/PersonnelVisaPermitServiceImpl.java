@@ -200,11 +200,16 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
         int alerts = 0;
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         for (PersonnelEmployeeVisaPermitDO permit : permits) {
-            ExpiryAlertResult result = transaction.execute(ignored -> notifyExpiringPermit(
-                    permit.getId(), employees.get(permit.getEmployeeId()), hrIds, today));
-            sentOk += result.sentOk();
-            failed += result.failed();
-            alerts += result.alerts();
+            try {
+                ExpiryAlertResult result = transaction.execute(ignored -> notifyExpiringPermit(
+                        permit.getId(), employees.get(permit.getEmployeeId()), hrIds, today));
+                sentOk += result.sentOk();
+                failed += result.failed();
+                alerts += result.alerts();
+            } catch (Exception ex) {
+                failed++;
+                log.warn("[scanAndNotifyExpiringPermits][permitId={} transaction failed]", permit.getId(), ex);
+            }
         }
         return new ExpiryAlertResult(refreshed, sentOk, failed, alerts, hrIds.isEmpty());
     }

@@ -300,7 +300,7 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
             assertNull(employeeMapper.selectById(firstEmployee.getId()).getRemarks());
             assertEquals("sent", employeeMapper.selectById(secondEmployee.getId()).getRemarks());
             clearInvocations(notifyApi);
-            when(notifyApi.sendSingleMessageToAdmin(any())).thenReturn(100L);
+            doReturn(100L).when(notifyApi).sendSingleMessageToAdmin(any());
             assertEquals(1, service.scanAndNotifyExpiringPermits().failed());
             verify(notifyApi).sendSingleMessageToAdmin(any());
         } finally {
