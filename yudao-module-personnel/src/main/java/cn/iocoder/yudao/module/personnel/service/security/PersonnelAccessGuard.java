@@ -73,7 +73,7 @@ public class PersonnelAccessGuard {
     public void assertDepartmentScope(Long deptId) {
         DeptDataPermissionRespDTO scope = scope();
         if (!Boolean.TRUE.equals(scope.getAll())
-                && (scope.getDeptIds() == null || !scope.getDeptIds().contains(deptId))) {
+                && (deptId == null || scope.getDeptIds() == null || !scope.getDeptIds().contains(deptId))) {
             throw exception(EMPLOYEE_WRITE_ACCESS_DENIED);
         }
     }

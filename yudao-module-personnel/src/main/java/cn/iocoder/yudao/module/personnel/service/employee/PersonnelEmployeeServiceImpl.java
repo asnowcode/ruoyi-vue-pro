@@ -266,6 +266,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         if (user == null || !CommonStatusEnum.ENABLE.getStatus().equals(user.getStatus())) {
             throw exception(EMPLOYEE_USER_DISABLED);
         }
+        accessGuard.assertDepartmentScope(user.getDeptId());
         PersonnelEmployeeDO bound = DataPermissionUtils.executeIgnore(() ->
                 employeeMapper.selectOne(PersonnelEmployeeDO::getUserId, user.getId()));
         if (bound != null) {
