@@ -548,6 +548,74 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         assertEquals(bind ? "NEW" : "OLD", employeeMapper.selectById(employee.getId()).getPassportNo());
     }
 
+    @Test
+    void cnpcImportValidatesEachDistinctAttributeOncePerRequest() throws Exception {
+        List<Map<String, String>> rows = new ArrayList<>();
+        List<String> attributes = List.of("CNPC", "NON_CNPC", "CENTRAL_SOE");
+        for (int i = 0; i < 300; i++) {
+            var row = cn("员工" + i, "P" + i);
+            row.put(CN.get(0), attributes.get(i % 3));
+            row.put(CN.get(1), "Enterprise");
+            rows.add(row);
+        }
+        var file = file(CN, 6, rows);
+        var preview = service.previewImport(file, "CNPC_CN_REPORT", 12L);
+        assertTrue(preview.getRows().stream().allMatch(row -> "CREATE".equals(row.getStatus())));
+        for (String attribute : attributes) {
+            verify(dictDataApi, times(1)).validateDictDataList("personnel_cn_attribute", List.of(attribute));
+        }
+        clearInvocations(dictDataApi);
+        var result = service.commitImport(file, "CNPC_CN_REPORT", 12L, payload(preview));
+        assertTrue(result.isSuccess());
+        assertEquals(300, result.getCreated());
+        for (String attribute : attributes) {
+            verify(dictDataApi, times(1)).validateDictDataList("personnel_cn_attribute", List.of(attribute));
+        }
+    }
+
+    @Test
+    void cachedAttributeFailuresAndProfileFieldChecksKeepEachRowsOwnResult() throws Exception {
+        var valid = cn("Valid", "P1");
+        var disabled = cn("Disabled", "P2");
+        disabled.put(CN.get(0), "NON_CNPC");
+        disabled.put(CN.get(1), "Enterprise");
+        var missingEnterprise = cn("Missing enterprise", "P3");
+        missingEnterprise.put(CN.get(0), "CENTRAL_SOE");
+        var missingCamp = cn("Missing camp", "P4");
+        missingCamp.put("*人员是否在项目所在国家", "是");
+        var enabled = cn("Enabled", "P5");
+        enabled.put(CN.get(0), "CENTRAL_SOE");
+        enabled.put(CN.get(1), "Enterprise");
+        var alsoDisabled = new HashMap<>(disabled);
+        alsoDisabled.put("*姓名", "Also disabled");
+        alsoDisabled.put("*护照号码", "P6");
+        var file = file(CN, 6, List.of(valid, disabled, missingEnterprise, missingCamp, enabled, alsoDisabled));
+        doThrow(new ServiceException(cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.DICT_DATA_NOT_ENABLE))
+                .when(dictDataApi).validateDictDataList("personnel_cn_attribute", List.of("NON_CNPC"));
+        var preview = service.previewImport(file, "CNPC_CN_REPORT", 12L);
+        assertEquals(List.of("CREATE", "INVALID", "INVALID", "INVALID", "CREATE", "INVALID"),
+                preview.getRows().stream().map(PersonnelImportPreviewRespVO.Row::getStatus).toList());
+        assertEquals(CN_PROFILE_ATTRIBUTE_INVALID.getMsg(), preview.getRows().get(1).getReason());
+        assertEquals(CN_PROFILE_ATTRIBUTE_INVALID.getMsg(), preview.getRows().get(5).getReason());
+        assertEquals(CN_PROFILE_ENTERPRISE_NAME_REQUIRED.getMsg(), preview.getRows().get(2).getReason());
+        assertEquals(CN_PROFILE_REPORTED_CAMP_REQUIRED.getMsg(), preview.getRows().get(3).getReason());
+        for (String attribute : List.of("CNPC", "NON_CNPC", "CENTRAL_SOE")) {
+            verify(dictDataApi, times(1)).validateDictDataList("personnel_cn_attribute", List.of(attribute));
+        }
+        clearInvocations(dictDataApi);
+        var result = service.commitImport(file, "CNPC_CN_REPORT", 12L, payload(preview));
+        assertFalse(result.isSuccess());
+        assertEquals(4, result.getConflicts().size());
+        assertEquals(0L, employeeMapper.selectCount());
+        for (String attribute : List.of("CNPC", "NON_CNPC", "CENTRAL_SOE")) {
+            verify(dictDataApi, times(1)).validateDictDataList("personnel_cn_attribute", List.of(attribute));
+        }
+        doNothing().when(dictDataApi).validateDictDataList("personnel_cn_attribute", List.of("NON_CNPC"));
+        var fresh = service.previewImport(file, "CNPC_CN_REPORT", 12L);
+        assertEquals(List.of("CREATE", "CREATE", "INVALID", "INVALID", "CREATE", "CREATE"),
+                fresh.getRows().stream().map(PersonnelImportPreviewRespVO.Row::getStatus).toList());
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void updateImportBoundsScopeAndDepartmentValidationCallsPerRequest(boolean commit) throws Exception {
