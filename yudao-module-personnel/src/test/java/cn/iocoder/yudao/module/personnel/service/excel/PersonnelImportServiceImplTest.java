@@ -1,0 +1,548 @@
+package cn.iocoder.yudao.module.personnel.service.excel;
+
+import cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO;
+import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
+import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.datapermission.core.aop.DataPermissionAnnotationAdvisor;
+import cn.iocoder.yudao.framework.datapermission.core.db.DataPermissionRuleHandler;
+import cn.iocoder.yudao.framework.datapermission.core.rule.DataPermissionRuleFactoryImpl;
+import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
+import cn.iocoder.yudao.framework.mybatis.core.util.MyBatisUtils;
+import cn.iocoder.yudao.framework.security.core.LoginUser;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.tenant.config.TenantProperties;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.tenant.core.db.TenantDatabaseInterceptor;
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
+import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.*;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.cnprofile.PersonnelEmployeeCnProfileDO;
+import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMapper;
+import cn.iocoder.yudao.module.personnel.dal.mysql.cnprofile.PersonnelEmployeeCnProfileMapper;
+import cn.iocoder.yudao.module.personnel.framework.datapermission.PersonnelDataPermissionRule;
+import cn.iocoder.yudao.module.personnel.service.cnprofile.PersonnelCnProfileServiceImpl;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dict.DictDataApi;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
+import cn.iocoder.yudao.module.system.service.dept.DeptService;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.DataPermissionInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerInterceptor;
+import jakarta.annotation.Resource;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+
+import java.io.ByteArrayOutputStream;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.*;
+
+import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.*;
+import static cn.iocoder.yudao.module.personnel.enums.ImportConflictActionEnum.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@Import({PersonnelImportServiceImpl.class, PersonnelCnProfileServiceImpl.class, PersonnelAccessGuard.class,
+        DataPermissionAnnotationAdvisor.class, org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration.class,
+        PersonnelImportServiceImplTest.PermissionTestConfiguration.class})
+class PersonnelImportServiceImplTest extends BaseDbUnitTest {
+
+    private static final List<String> ROSTER_1 = List.of("No.", "Area", "Chinese Name", "English Name", "Position",
+            "Nationality", "Status", "Arrival Date of This Shift", "Vacation Date", "Work Location", "Living Camp",
+            "Contract No.", "Contractor", "Company", "Medical Check-up", "Oversees Security Training",
+            "Approval Status For Working at Niger", "Passport No.", "Passport End Date", "Phone No.", "China I.D. No.", "Remarks", "Uniform Size");
+    private static final List<String> ROSTER_3 = List.of("Location", "No.", "Chinese Name", "English Name", "Position",
+            "Nationality", "Status", "Arrival Date of This Shift", "Vacation Date", "Work Location", "LivingCamp",
+            "Contract No.", "Contractor", "Company", "Passport No.", "Phone No.", "I.D. No.", "Remarks");
+    private static final List<String> ROSTER_4 = List.of("Location", "No.", "Chinese Name", "English Name", "Position",
+            "Nationality", "Status", "Arrival Date of This Shift", "Vacation Date", "Work Location", "Living Camp",
+            "Contract No.", "Contractor", "Company", "Passport No.", "Phone No.", "I.D. No.", "Remarks", "Site Manager");
+    private static final List<String> CN = List.of("*人员属性(中石油、非中石油）", "*企业名称\n（人员属性为“非中石油”时，必，填报人事关系所在单位名称）",
+            "*姓名", "*血型", "*性别", "*年龄", "*身份证号码", "出生年月", "*护照号码", "*人员是否在项目所在国家",
+            "*国内手机号", "*所在营地\n（如果人员在项目所在国家，必须填写所在营地，并与营地信息中营地名称保持一致）",
+            "所在国地区（州/直辖市）", "所在国城市", "*部门名称", "*职位", "国内常住省（直辖市）",
+            "市、区县、街道、小区等具体地址", "*人事关系所在单位", "出国日期", "*轮休周期", "备注", "Passportnumber", "单位", "位置", "备注");
+
+    @Resource private PersonnelImportService service;
+    @Resource private PersonnelEmployeeMapper employeeMapper;
+    @MockitoSpyBean private PersonnelEmployeeCnProfileMapper profileMapper;
+    @MockitoBean private PermissionCommonApi permissionApi;
+    @MockitoBean private DeptService deptService;
+    @MockitoBean private DeptApi deptApi;
+    @MockitoBean private DictDataApi dictDataApi;
+    @MockitoBean private ConfigApi configApi;
+    @MockitoBean private AdminUserApi adminUserApi;
+
+    @BeforeEach
+    void setUp() {
+        TenantContextHolder.setTenantId(1L);
+        login();
+        when(permissionApi.hasAnyPermissions(eq(7L), anyString())).thenReturn(true);
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
+        DeptDO dept = new DeptDO();
+        dept.setId(12L);
+        dept.setName("Production");
+        when(deptService.getDeptList(any(cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO.class)))
+                .thenReturn(List.of(dept));
+        when(dictDataApi.getDictDataList("personnel_cn_attribute"))
+                .thenReturn(List.of(new DictDataRespDTO().setValue("CNPC").setLabel("中石油"),
+                        new DictDataRespDTO().setValue("NON_CNPC").setLabel("非中石油")));
+        when(configApi.getConfigValueByKey("personnel.area.plant-mapping")).thenReturn("{\"Agadem\":\"Plant-A\"}");
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContextHolder.clear();
+        SecurityContextHolder.clearContext();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 3, 4})
+    void adaptsExactRosterHeadersAndNormalizesNationalityAndKeys(int headerRow) throws Exception {
+        List<String> headers = switch (headerRow) { case 1 -> ROSTER_1; case 3 -> ROSTER_3; default -> ROSTER_4; };
+        Map<String, String> data = roster("Alice", " p - 123 ");
+        data.put("No.", "42");
+        data.put("Nationality", " CN ");
+        data.put("Area", "Agadem");
+        data.put("Location", "Agadem");
+        data.put("Living Camp", "Camp A");
+        data.put("LivingCamp", "Camp A");
+        data.put("China I.D. No.", "11010519900101001x");
+        data.put("I.D. No.", "11010519900101001x");
+        data.put("Oversees Security Training", "Passed");
+        data.put("Site Manager", "Manager text");
+        data.put("Arrival Date of This Shift", "2026-3-4");
+        var file = file(headers, headerRow, List.of(data));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        assertEquals(headerRow + 1, preview.getRows().getFirst().getRowIndex());
+        assertEquals("CREATE", preview.getRows().getFirst().getStatus());
+        assertEquals(0L, employeeMapper.selectCount());
+        assertTrue(service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)).isSuccess());
+        PersonnelEmployeeDO employee = employeeMapper.selectList().getFirst();
+        assertEquals("Chinese", employee.getNationality());
+        assertEquals("P123", employee.getPassportNo());
+        assertEquals("11010519900101001X", employee.getChinaIdNo());
+        assertNull(employee.getLocalIdNo());
+        assertNull(employee.getEmployeeNo());
+        assertEquals("Plant-A", employee.getPlant());
+        assertEquals("Camp A", employee.getLivingCamp());
+        assertEquals(LocalDate.of(2026, 3, 4), employee.getShiftArrivalDate());
+        assertEquals(headerRow == 1 ? "Passed" : null, employee.getOverseasSecurityTraining());
+        assertEquals(headerRow == 4 ? "Manager text" : null, employee.getSiteManager());
+        assertNull(employee.getSiteManagerUserId());
+        verifyNoInteractions(adminUserApi);
+    }
+
+    @Test
+    void supportsOverseasAliasAndForeignIdentityRouting() throws Exception {
+        List<String> headers = new ArrayList<>(ROSTER_1);
+        headers.set(15, "Overseas Security Training");
+        Map<String, String> row = roster("Alice", "P1");
+        row.put("China I.D. No.", "local - 42");
+        row.put("Overseas Security Training", "Passed");
+        var file = file(headers, 1, List.of(row));
+        assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
+        var employee = employeeMapper.selectList().getFirst();
+        assertEquals("LOCAL42", employee.getLocalIdNo());
+        assertNull(employee.getChinaIdNo());
+        assertEquals("Passed", employee.getOverseasSecurityTraining());
+    }
+
+    @Test
+    void employeeNumberWinsWaterfallButCrossEmployeeKeysAbortBatch() throws Exception {
+        var first = employee("Alice", "P1", "E1");
+        var second = employee("Other", "P2", "E2");
+        List<String> headers = new ArrayList<>(ROSTER_1);
+        headers.add("Employee No.");
+        var row = roster("Alice", "P2");
+        row.put("Employee No.", " e - 1 ");
+        var file = file(headers, 1, List.of(roster("New", "P3"), row));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        assertEquals(first.getId(), preview.getRows().get(1).getEmployeeId());
+        assertEquals("UPDATE", preview.getRows().get(1).getStatus());
+        var result = service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview));
+        assertFalse(result.isSuccess());
+        assertEquals(3, result.getConflicts().getFirst().getRowIndex());
+        assertEquals(2L, employeeMapper.selectCount());
+        assertEquals("P2", employeeMapper.selectById(second.getId()).getPassportNo());
+    }
+
+    @Test
+    void nationalityCnHeaderDirtyColumnsAndIdBirthDateAreAdapted() throws Exception {
+        var data = cn("张三", "CN1");
+        data.put("*身份证号码", "11010519900115001X");
+        data.put("出生年月", "1990-01");
+        var file = file(CN, 6, List.of(data));
+        var preview = service.previewImport(file, "CNPC_CN_REPORT", null);
+        assertEquals("CREATE", preview.getRows().getFirst().getStatus());
+        assertTrue(service.commitImport(file, "CNPC_CN_REPORT", null, payload(preview)).isSuccess());
+        var employee = employeeMapper.selectList().getFirst();
+        assertEquals(LocalDate.of(1990, 1, 15), employee.getBirthDate());
+        assertEquals("Chinese", employee.getNationality());
+        assertEquals("CN1", employee.getPassportNo());
+        assertNull(employee.getCompany());
+        assertNull(employee.getArea());
+        var profile = profileMapper.selectList().getFirst();
+        assertEquals("CNPC", profile.getPersonnelAttribute());
+        assertEquals("clean remark", profile.getRemarks());
+        assertNull(profile.getRotationCycle());
+        assertNull(profile.getHrAffiliatedUnit());
+        verify(dictDataApi, atLeastOnce()).validateDictDataList("personnel_cn_attribute", List.of("CNPC"));
+    }
+
+    @Test
+    void conflictingBirthMonthIsInvalidAndImpossibleIdFallsBack() throws Exception {
+        var data = cn("张三", "CN1");
+        data.put("*身份证号码", "11010519900115001X");
+        data.put("出生年月", "1991-02");
+        var invalid = service.previewImport(file(CN, 6, List.of(data)), "CNPC_CN_REPORT", 12L);
+        assertEquals("INVALID", invalid.getRows().getFirst().getStatus());
+        data.put("*身份证号码", "11010519901345001X");
+        var file = file(CN, 6, List.of(data));
+        assertTrue(commit(file, "CNPC_CN_REPORT").isSuccess());
+        assertEquals(LocalDate.of(1991, 2, 1), employeeMapper.selectList().getFirst().getBirthDate());
+    }
+
+    @Test
+    void departmentFallsBackAndAttributeUsesExistingValidation() throws Exception {
+        var data = cn("张三", "CN1");
+        data.put("*部门名称", "Unknown");
+        assertEquals("INVALID", service.previewImport(file(CN, 6, List.of(data)), "CNPC_CN_REPORT", null).getRows().getFirst().getStatus());
+        data.put("*人员属性(中石油、非中石油）", "非中石油");
+        assertEquals("INVALID", service.previewImport(file(CN, 6, List.of(data)), "CNPC_CN_REPORT", 12L).getRows().getFirst().getStatus());
+        data.put(CN.get(1), "Company");
+        assertTrue(commit(file(CN, 6, List.of(data)), "CNPC_CN_REPORT").isSuccess());
+        assertEquals("NON_CNPC", profileMapper.selectList().getFirst().getPersonnelAttribute());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void staleEmployeeOrProfileTimestampAbortsBothTables(boolean profileDrift) throws Exception {
+        var original = file(CN, 6, List.of(cn("张三", "CN1")));
+        assertTrue(commit(original, "CNPC_CN_REPORT").isSuccess());
+        var employee = employeeMapper.selectList().getFirst();
+        var file = file(CN, 6, List.of(cn("New", "CN2"), cn("张三", "CN1")));
+        var preview = service.previewImport(file, "CNPC_CN_REPORT", 12L);
+        if (profileDrift) {
+            profileMapper.update(null, new UpdateWrapper<PersonnelEmployeeCnProfileDO>().eq("employee_id", employee.getId())
+                    .set("update_time", LocalDateTime.of(2001, 1, 1, 0, 0)).set("remarks", "concurrent"));
+        } else {
+            employeeMapper.update(null, new UpdateWrapper<PersonnelEmployeeDO>().eq("id", employee.getId())
+                    .set("update_time", LocalDateTime.of(2001, 1, 1, 0, 0)).set("remarks", "concurrent"));
+        }
+        var result = service.commitImport(file, "CNPC_CN_REPORT", 12L, payload(preview));
+        assertFalse(result.isSuccess());
+        assertEquals(8, result.getConflicts().getFirst().getRowIndex());
+        assertEquals(1L, employeeMapper.selectCount());
+        assertEquals(1L, profileMapper.selectCount());
+    }
+
+    @Test
+    void databaseConflictAfterFirstWriteRollsBackEmployeeAndProfileInserts() throws Exception {
+        doThrow(new DuplicateKeyException("simulated concurrent insert")).when(profileMapper)
+                .insert(argThat((PersonnelEmployeeCnProfileDO p) -> "Second".equals(p.getRemarks())));
+        var changed = cn("Second", "CN2");
+        changed.put("备注", "Second");
+        var file = file(CN, 6, List.of(cn("First", "CN1"), changed));
+        var preview = service.previewImport(file, "CNPC_CN_REPORT", 12L);
+        var result = service.commitImport(file, "CNPC_CN_REPORT", 12L, payload(preview));
+        assertFalse(result.isSuccess());
+        assertEquals(8, result.getConflicts().getFirst().getRowIndex());
+        assertEquals(0, result.getCreated());
+        assertEquals(0L, employeeMapper.selectCount());
+        assertEquals(0L, profileMapper.selectCount());
+    }
+
+    @Test
+    void rejects5001RowsAndOversizedFile() throws Exception {
+        var rows = new ArrayList<Map<String, String>>();
+        for (int i = 0; i < 5001; i++) {
+            rows.add(roster("Name " + i, "P" + i));
+        }
+        var file = file(ROSTER_1, 1, rows);
+        assertCode(IMPORT_ROW_LIMIT_EXCEEDED.getCode(), () -> service.previewImport(file, "ROSTER_GENERAL", 12L));
+        var oversized = new MockMultipartFile("file", "large.xlsx", "application/octet-stream", new byte[5 * 1024 * 1024 + 1]);
+        assertCode(IMPORT_FILE_TOO_LARGE.getCode(), () -> service.previewImport(oversized, "ROSTER_GENERAL", 12L));
+    }
+
+    @Test
+    void duplicateNormalizedKeysInvalidateBothRowsAndCannotCommit() throws Exception {
+        var file = file(ROSTER_1, 1, List.of(roster("One", "p - 1"), roster("Two", "P1")));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        assertTrue(preview.getRows().stream().allMatch(row -> "INVALID".equals(row.getStatus())));
+        var result = service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview));
+        assertFalse(result.isSuccess());
+        assertEquals(2, result.getConflicts().size());
+        assertEquals(0L, employeeMapper.selectCount());
+    }
+
+    @Test
+    void identityLockedRowsAreSkippedAndBindingsArePreservedOnUpdate() throws Exception {
+        var employee = employee("Alice", "P1", "E1");
+        employee.setSiteManagerUserId(90L);
+        employee.setPostId(91L);
+        employee.setUserId(92L);
+        employeeMapper.updateById(employee);
+        var file = file(ROSTER_4, 1, List.of(roster("Different", "P1")));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        assertEquals("IDENTITY_LOCKED_SKIP", preview.getRows().getFirst().getStatus());
+        assertEquals(1, service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)).getSkipped());
+        employeeMapper.update(null, new UpdateWrapper<PersonnelEmployeeDO>().eq("id", employee.getId())
+                .set("update_time", LocalDateTime.of(2001, 1, 1, 0, 0)));
+        assertFalse(service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)).isSuccess());
+        var row = roster("Alice", "P1");
+        row.put("Site Manager", "new text");
+        row.put("Living Camp", "new camp");
+        assertTrue(commit(file(ROSTER_4, 1, List.of(row)), "ROSTER_GENERAL").isSuccess());
+        var after = employeeMapper.selectById(employee.getId());
+        assertEquals("Alice", after.getEnglishName());
+        assertEquals(90L, after.getSiteManagerUserId());
+        assertEquals(91L, after.getPostId());
+        assertEquals(92L, after.getUserId());
+        assertEquals("new camp", after.getLivingCamp());
+        verifyNoInteractions(adminUserApi);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void nameCompanyConflictSupportsBindAndForceCreateWithMaskedSummary(boolean bind) throws Exception {
+        var employee = employee("Alice", "OLD", "E1");
+        employee.setCompany(" Company ");
+        employeeMapper.updateById(employee);
+        var file = file(ROSTER_1, 1, List.of(roster("Alice", "NEW")));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        var row = preview.getRows().getFirst();
+        assertEquals("CONFLICT_NEED_REVIEW", row.getStatus());
+        assertEquals("A***", row.getCandidates().getFirst().getSummary());
+        assertFalse(service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)).isSuccess());
+        var payload = payload(preview);
+        var resolution = new PersonnelImportCommitReqVO.Resolution();
+        resolution.setRowIndex(2);
+        resolution.setAction(bind ? BIND_EMPLOYEE : FORCE_CREATE);
+        if (bind) {
+            resolution.setTargetEmployeeId(employee.getId());
+            var candidate = row.getCandidates().getFirst();
+            payload.getExpectedRows().getFirst().setEmployeeId(candidate.getEmployeeId());
+            payload.getExpectedRows().getFirst().setEmployeeUpdateTime(candidate.getEmployeeUpdateTime());
+            payload.getExpectedRows().getFirst().setCnProfileUpdateTime(candidate.getCnProfileUpdateTime());
+        }
+        payload.getResolutions().add(resolution);
+        assertTrue(service.commitImport(file, "ROSTER_GENERAL", 12L, payload).isSuccess());
+        assertEquals(bind ? 1L : 2L, employeeMapper.selectCount());
+        assertEquals(bind ? "NEW" : "OLD", employeeMapper.selectById(employee.getId()).getPassportNo());
+    }
+
+    @Test
+    void previewIgnoresDataPermissionButKeepsTenantAndCommitRequiresHrOrAll() throws Exception {
+        var employee = employee("Alice", "P1", "E1");
+        var file = file(ROSTER_1, 1, List.of(roster("Alice", "P1")));
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(Set.of(99L)));
+        login();
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        assertEquals("UPDATE", preview.getRows().getFirst().getStatus(), preview.toString());
+        assertEquals(employee.getId(), preview.getRows().getFirst().getEmployeeId());
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)));
+        when(permissionApi.hasAnyRoles(7L, "personnel_hr")).thenReturn(true);
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(Set.of(12L)));
+        login();
+        assertTrue(service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)).isSuccess());
+        TenantContextHolder.setTenantId(2L);
+        assertEquals("CREATE", service.previewImport(file, "ROSTER_GENERAL", 12L).getRows().getFirst().getStatus());
+    }
+
+    @Test
+    void explicitSkipResolvesConflictWithoutWriting() throws Exception {
+        employee("Alice", "OLD", "E1");
+        var file = file(ROSTER_1, 1, List.of(roster("Alice", "NEW")));
+        var payload = payload(service.previewImport(file, "ROSTER_GENERAL", 12L));
+        var resolution = new PersonnelImportCommitReqVO.Resolution();
+        resolution.setRowIndex(2);
+        resolution.setAction(SKIP);
+        payload.getResolutions().add(resolution);
+        var result = service.commitImport(file, "ROSTER_GENERAL", 12L, payload);
+        assertTrue(result.isSuccess());
+        assertEquals(1, result.getSkipped());
+        assertEquals(1L, employeeMapper.selectCount());
+    }
+
+    @Test
+    void bindCannotChangeLockedIdentityAndRejectsMultipleRowsForOneTarget() throws Exception {
+        var employee = employee("Alice", "OLD", "E1");
+        employee.setCompany("Company");
+        employeeMapper.updateById(employee);
+        var caseFile = file(ROSTER_1, 1, List.of(roster("alice", "NEW")));
+        var casePreview = service.previewImport(caseFile, "ROSTER_GENERAL", 12L);
+        var casePayload = payload(casePreview);
+        bind(casePayload, casePreview.getRows().getFirst());
+        var locked = service.commitImport(caseFile, "ROSTER_GENERAL", 12L, casePayload);
+        assertFalse(locked.isSuccess());
+        assertEquals(IMPORT_IDENTITY_LOCKED.getMsg(), locked.getConflicts().getFirst().getReason());
+        var file = file(ROSTER_1, 1, List.of(roster("Alice", "P2"), roster("Alice", "P3")));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        var payload = payload(preview);
+        preview.getRows().forEach(row -> bind(payload, row));
+        assertFalse(service.commitImport(file, "ROSTER_GENERAL", 12L, payload).isSuccess());
+        assertEquals("OLD", employeeMapper.selectById(employee.getId()).getPassportNo());
+    }
+
+    @Test
+    void timestampStringsSurviveJsonRoundTripAndProfileUpsertKeepsId() throws Exception {
+        var file = file(CN, 6, List.of(cn("张三", "CN1")));
+        assertTrue(commit(file, "CNPC_CN_REPORT").isSuccess());
+        var employee = employeeMapper.selectList().getFirst();
+        var profile = profileMapper.selectList().getFirst();
+        LocalDateTime precise = LocalDateTime.of(2026, 1, 2, 3, 4, 5, 123456000);
+        employeeMapper.update(null, new UpdateWrapper<PersonnelEmployeeDO>().eq("id", employee.getId()).set("update_time", precise));
+        profileMapper.update(null, new UpdateWrapper<PersonnelEmployeeCnProfileDO>().eq("id", profile.getId()).set("update_time", precise));
+        var preview = service.previewImport(file, "CNPC_CN_REPORT", 12L);
+        assertEquals(precise.toString(), preview.getRows().getFirst().getEmployeeUpdateTime());
+        var original = payload(preview);
+        var json = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(original);
+        var roundTripped = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(json, PersonnelImportCommitReqVO.class);
+        assertTrue(service.commitImport(file, "CNPC_CN_REPORT", 12L, roundTripped).isSuccess());
+        assertEquals(profile.getId(), profileMapper.selectList().getFirst().getId());
+    }
+
+    private void bind(PersonnelImportCommitReqVO payload, PersonnelImportPreviewRespVO.Row row) {
+        var candidate = row.getCandidates().getFirst();
+        var expected = payload.getExpectedRows().stream().filter(e -> e.getRowIndex().equals(row.getRowIndex())).findFirst().orElseThrow();
+        expected.setEmployeeId(candidate.getEmployeeId());
+        expected.setEmployeeUpdateTime(candidate.getEmployeeUpdateTime());
+        expected.setCnProfileUpdateTime(candidate.getCnProfileUpdateTime());
+        var resolution = new PersonnelImportCommitReqVO.Resolution();
+        resolution.setRowIndex(row.getRowIndex());
+        resolution.setAction(BIND_EMPLOYEE);
+        resolution.setTargetEmployeeId(candidate.getEmployeeId());
+        payload.getResolutions().add(resolution);
+    }
+
+    @Test
+    void changedFileAndCreateToUpdateDriftAreRejected() throws Exception {
+        var file = file(ROSTER_1, 1, List.of(roster("Alice", "P1")));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        var changed = file(ROSTER_1, 1, List.of(roster("Alice", "P2")));
+        assertFalse(service.commitImport(changed, "ROSTER_GENERAL", 12L, payload(preview)).isSuccess());
+        employee("Alice", "P1", "E1");
+        assertFalse(service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)).isSuccess());
+        assertEquals(1L, employeeMapper.selectCount());
+    }
+
+    private PersonnelImportCommitRespVO commit(MockMultipartFile file, String type) throws Exception {
+        return service.commitImport(file, type, 12L, payload(service.previewImport(file, type, 12L)));
+    }
+
+    private PersonnelImportCommitReqVO payload(PersonnelImportPreviewRespVO preview) {
+        var payload = new PersonnelImportCommitReqVO();
+        payload.setFileSha256(preview.getFileSha256());
+        payload.setExpectedRows(preview.getRows().stream().map(row -> {
+            var expected = new PersonnelImportCommitReqVO.ExpectedRow();
+            expected.setRowIndex(row.getRowIndex());
+            expected.setStatus(row.getStatus());
+            expected.setEmployeeId(row.getEmployeeId());
+            expected.setEmployeeUpdateTime(row.getEmployeeUpdateTime());
+            expected.setCnProfileUpdateTime(row.getCnProfileUpdateTime());
+            return expected;
+        }).toList());
+        return payload;
+    }
+
+    private Map<String, String> roster(String name, String passport) {
+        Map<String, String> row = new HashMap<>();
+        row.put("English Name", name);
+        row.put("Nationality", "Nigerien");
+        row.put("Passport No.", passport);
+        row.put("Company", "Company");
+        return row;
+    }
+
+    private Map<String, String> cn(String name, String passport) {
+        Map<String, String> row = new HashMap<>();
+        row.put(CN.get(0), "中石油");
+        row.put("*姓名", name);
+        row.put("*血型", "O");
+        row.put("*性别", "男");
+        row.put("*年龄", "not a valid age");
+        row.put("*护照号码", passport);
+        row.put("*人员是否在项目所在国家", "否");
+        row.put("*国内手机号", "13812345678");
+        row.put("*部门名称", "Production");
+        row.put("*职位", "Engineer");
+        row.put("备注", "clean remark");
+        return row;
+    }
+
+    private MockMultipartFile file(List<String> headers, int headerRow, List<Map<String, String>> rows) throws Exception {
+        try (var workbook = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("Sheet1");
+            var header = sheet.createRow(headerRow - 1);
+            for (int i = 0; i < headers.size(); i++) {
+                header.createCell(i).setCellValue(headers.get(i));
+            }
+            for (int r = 0; r < rows.size(); r++) {
+                var row = sheet.createRow(headerRow + r);
+                for (int c = 0; c < headers.size(); c++) {
+                    String value = headers == CN && c >= 22 ? "DIRTY" : rows.get(r).get(headers.get(c));
+                    if (value != null) {
+                        row.createCell(c).setCellValue(value);
+                    }
+                }
+            }
+            workbook.write(bytes);
+            return new MockMultipartFile("file", "personnel.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes.toByteArray());
+        }
+    }
+
+    private PersonnelEmployeeDO employee(String name, String passport, String number) {
+        PersonnelEmployeeDO employee = new PersonnelEmployeeDO();
+        employee.setDeptId(12L);
+        employee.setEnglishName(name);
+        employee.setNationality("Nigerien");
+        employee.setPassportNo(passport);
+        employee.setEmployeeNo(number);
+        DataPermissionUtils.executeIgnore(() -> employeeMapper.insert(employee));
+        return employee;
+    }
+
+    private void login() {
+        SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(7L).setUserType(UserTypeEnum.ADMIN.getValue()), new MockHttpServletRequest());
+    }
+
+    private void assertCode(Integer code, org.junit.jupiter.api.function.Executable action) {
+        assertEquals(code, assertThrows(ServiceException.class, action).getCode());
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class PermissionTestConfiguration {
+        @Bean @Lazy(false)
+        TenantLineInnerInterceptor tenantInterceptor(MybatisPlusInterceptor interceptor) {
+            var inner = new TenantLineInnerInterceptor(new TenantDatabaseInterceptor(new TenantProperties()));
+            MyBatisUtils.addInterceptor(interceptor, inner, 0);
+            return inner;
+        }
+        @Bean @Lazy(false)
+        DataPermissionRuleHandler permissionHandler(MybatisPlusInterceptor interceptor, PermissionCommonApi permissionApi) {
+            var handler = new DataPermissionRuleHandler(new DataPermissionRuleFactoryImpl(List.of(new PersonnelDataPermissionRule(permissionApi))));
+            MyBatisUtils.addInterceptor(interceptor, new DataPermissionInterceptor(handler), 0);
+            return handler;
+        }
+    }
+}

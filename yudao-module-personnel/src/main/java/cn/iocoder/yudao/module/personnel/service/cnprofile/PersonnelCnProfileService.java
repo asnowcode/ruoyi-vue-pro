@@ -13,6 +13,8 @@ public interface PersonnelCnProfileService {
 
     void saveCnProfile(@Valid PersonnelCnProfileSaveReqVO reqVO);
 
+    void validateProfile(PersonnelEmployeeCnProfileDO profile);
+
     void exportCnReport(HttpServletResponse response) throws IOException;
 
 }

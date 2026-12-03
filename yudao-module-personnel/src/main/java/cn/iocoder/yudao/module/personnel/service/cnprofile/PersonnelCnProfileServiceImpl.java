@@ -65,14 +65,7 @@ public class PersonnelCnProfileServiceImpl implements PersonnelCnProfileService 
         profile.setHrAffiliatedUnit(StrUtil.trimToNull(profile.getHrAffiliatedUnit()));
         profile.setRotationCycle(StrUtil.trimToNull(profile.getRotationCycle()));
         profile.setReportedCampName(StrUtil.trimToNull(profile.getReportedCampName()));
-        validateAttribute(profile.getPersonnelAttribute());
-        if (Set.of("NON_CNPC", "CENTRAL_SOE", "PRIVATE_ENTERPRISE").contains(profile.getPersonnelAttribute())
-                && profile.getEnterpriseName() == null) {
-            throw exception(CN_PROFILE_ENTERPRISE_NAME_REQUIRED);
-        }
-        if (Boolean.TRUE.equals(profile.getIsInProjectCountry()) && profile.getReportedCampName() == null) {
-            throw exception(CN_PROFILE_REPORTED_CAMP_REQUIRED);
-        }
+        validateProfile(profile);
         PersonnelEmployeeCnProfileDO old = getCnProfileByEmployee(profile.getEmployeeId());
         if (old == null) {
             profileMapper.insert(profile);
@@ -92,6 +85,18 @@ public class PersonnelCnProfileServiceImpl implements PersonnelCnProfileService 
                     .set(profile.getDomesticProvince() == null, PersonnelEmployeeCnProfileDO::getDomesticProvince, null)
                     .set(profile.getDomesticAddress() == null, PersonnelEmployeeCnProfileDO::getDomesticAddress, null)
                     .set(profile.getRemarks() == null, PersonnelEmployeeCnProfileDO::getRemarks, null));
+        }
+    }
+
+    @Override
+    public void validateProfile(PersonnelEmployeeCnProfileDO profile) {
+        validateAttribute(profile.getPersonnelAttribute());
+        if (Set.of("NON_CNPC", "CENTRAL_SOE", "PRIVATE_ENTERPRISE").contains(profile.getPersonnelAttribute())
+                && StrUtil.isBlank(profile.getEnterpriseName())) {
+            throw exception(CN_PROFILE_ENTERPRISE_NAME_REQUIRED);
+        }
+        if (Boolean.TRUE.equals(profile.getIsInProjectCountry()) && StrUtil.isBlank(profile.getReportedCampName())) {
+            throw exception(CN_PROFILE_REPORTED_CAMP_REQUIRED);
         }
     }
 

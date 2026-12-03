@@ -1,0 +1,70 @@
+package cn.iocoder.yudao.module.personnel.service.excel.adapter;
+
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
+import cn.iocoder.yudao.module.personnel.util.PersonnelCodeNormalizeUtils;
+
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.Map;
+
+public class RosterGeneralExcelAdapter {
+
+    public boolean isHeader(Map<Integer, String> row) {
+        return row.containsValue("Nationality") && row.containsValue("English Name");
+    }
+
+    public PersonnelEmployeeDO adapt(Map<String, String> row) {
+        PersonnelEmployeeDO employee = new PersonnelEmployeeDO();
+        employee.setEmployeeNo(value(row, "Employee No.", "Employee No", "Employee Number"));
+        employee.setChineseName(value(row, "Chinese Name"));
+        employee.setEnglishName(value(row, "English Name"));
+        employee.setNationality(PersonnelCodeNormalizeUtils.normalizeNationality(value(row, "Nationality")));
+        employee.setArea(value(row, "Area", "Location"));
+        employee.setPosition(value(row, "Position"));
+        employee.setDutyStatus(value(row, "Status"));
+        employee.setShiftArrivalDate(date(value(row, "Arrival Date of This Shift")));
+        employee.setVacationDate(date(value(row, "Vacation Date")));
+        employee.setWorkLocation(value(row, "Work Location"));
+        employee.setLivingCamp(value(row, "Living Camp", "LivingCamp"));
+        employee.setContractNo(value(row, "Contract No."));
+        employee.setContractor(value(row, "Contractor"));
+        employee.setCompany(value(row, "Company"));
+        employee.setMedicalCheckup(value(row, "Medical Check-up"));
+        employee.setOverseasSecurityTraining(value(row, "Oversees Security Training", "Overseas Security Training"));
+        employee.setNigerWorkApprovalStatus(value(row, "Approval Status For Working at Niger"));
+        employee.setPassportNo(value(row, "Passport No."));
+        employee.setPassportEndDate(date(value(row, "Passport End Date")));
+        employee.setPhoneNo(value(row, "Phone No."));
+        String id = value(row, "China I.D. No.", "I.D. No.");
+        if ("Chinese".equals(employee.getNationality())) {
+            employee.setChinaIdNo(id);
+        } else {
+            employee.setLocalIdNo(id);
+        }
+        employee.setRemarks(value(row, "Remarks"));
+        employee.setUniformSize(value(row, "Uniform Size"));
+        employee.setSiteManager(value(row, "Site Manager"));
+        return employee;
+    }
+
+    public static String value(Map<String, String> row, String... headers) {
+        for (String header : headers) {
+            String value = StrUtil.trimToNull(row.get(header));
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    public static LocalDate date(String value) {
+        if (value == null) {
+            return null;
+        }
+        String normalized = value.replace('/', '-').replace('.', '-');
+        return LocalDate.parse(normalized, DateTimeFormatter.ofPattern("uuuu-M-d")
+                .withResolverStyle(java.time.format.ResolverStyle.STRICT));
+    }
+
+}
