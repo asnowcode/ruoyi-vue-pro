@@ -1,0 +1,547 @@
+package cn.iocoder.yudao.module.personnel.service.employee;
+
+import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
+import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.datapermission.core.db.DataPermissionRuleHandler;
+import cn.iocoder.yudao.framework.datapermission.core.rule.DataPermissionRuleFactoryImpl;
+import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
+import cn.iocoder.yudao.framework.jackson.config.YudaoJacksonAutoConfiguration;
+import cn.iocoder.yudao.framework.mybatis.core.util.MyBatisUtils;
+import cn.iocoder.yudao.framework.security.core.LoginUser;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.tenant.config.TenantProperties;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.tenant.core.db.TenantDatabaseInterceptor;
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
+import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.*;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.cnprofile.PersonnelEmployeeCnProfileDO;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.visa.PersonnelEmployeeVisaPermitDO;
+import cn.iocoder.yudao.module.personnel.dal.mysql.cnprofile.PersonnelEmployeeCnProfileMapper;
+import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMapper;
+import cn.iocoder.yudao.module.personnel.dal.mysql.visa.PersonnelEmployeeVisaPermitMapper;
+import cn.iocoder.yudao.module.personnel.framework.datapermission.PersonnelDataPermissionRule;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
+import cn.iocoder.yudao.module.system.api.permission.RoleApi;
+import cn.iocoder.yudao.module.system.api.permission.dto.RoleRespDTO;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.DataPermissionInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerInterceptor;
+import jakarta.annotation.Resource;
+import jakarta.validation.ConstraintViolationException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Set;
+
+import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@Import({PersonnelEmployeeServiceImpl.class, PersonnelAccessGuard.class,
+        org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration.class,
+        PersonnelEmployeeServiceImplTest.PermissionTestConfiguration.class})
+class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
+
+    @Resource private PersonnelEmployeeService service;
+    @Resource private PersonnelEmployeeMapper employeeMapper;
+    @Resource private PersonnelEmployeeCnProfileMapper profileMapper;
+    @Resource private PersonnelEmployeeVisaPermitMapper permitMapper;
+    @Resource private JdbcTemplate jdbcTemplate;
+    @MockitoBean private AdminUserApi adminUserApi;
+    @MockitoBean private ConfigApi configApi;
+    @MockitoBean private PermissionCommonApi permissionApi;
+    @MockitoBean private DeptApi deptApi;
+    @MockitoBean private RoleApi roleApi;
+
+    @BeforeEach
+    void setUp() {
+        TenantContextHolder.setTenantId(1L);
+        SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(7L).setUserType(UserTypeEnum.ADMIN.getValue()), new org.springframework.mock.web.MockHttpServletRequest());
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
+        when(permissionApi.hasAnyPermissions(eq(7L), any(String.class))).thenReturn(true);
+        when(configApi.getConfigValueByKey("personnel.area.plant-mapping"))
+                .thenReturn("{\"A\":\"PLANT_1\",\"D\":\"PLANT_2\"}");
+        when(deptApi.getChildDeptList(anyLong())).thenReturn(List.of());
+        when(deptApi.getParentDeptList(anyLong())).thenReturn(List.of());
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContextHolder.clear();
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void snowflakeNormalizationAndPlantDerivation() {
+        PersonnelEmployeeCreateReqVO req = createRequest(12L);
+        req.setEmployeeNo(" em-p 1 ");
+        req.setNationality("CN");
+        req.setPassportNo(" pa-ss 1 ");
+        Long id = service.createEmployee(req);
+        PersonnelEmployeeDO saved = service.getEmployee(id);
+        assertTrue(id > 9_007_199_254_740_991L);
+        assertEquals("EMP1", saved.getEmployeeNo());
+        assertEquals("PASS1", saved.getPassportNo());
+        assertEquals("Chinese", saved.getNationality());
+        assertEquals("PLANT_1", saved.getPlant());
+        assertEquals("ACTIVE", saved.getEmploymentStatus());
+        assertEquals(0, saved.getSex());
+        PersonnelEmployeeUpdateReqVO update = updateRequest(saved);
+        update.setArea("D");
+        service.updateEmployee(update);
+        assertEquals("PLANT_2", service.getEmployee(id).getPlant());
+        update.setArea("UNKNOWN");
+        update.setPlant("MANUAL");
+        service.updateEmployee(update);
+        assertEquals("MANUAL", service.getEmployee(id).getPlant());
+        update.setArea("UNMAPPED");
+        service.updateEmployee(update);
+        assertNull(service.getEmployee(id).getPlant());
+    }
+
+    @Test
+    void uniquenessChecksSeeOtherDepartmentsButKeepTenantAndSoftDeleteIsolation() {
+        PersonnelEmployeeDO first = insertEmployee(99L);
+        first.setPassportNo("P123");
+        employeeMapper.updateById(first);
+        scope(Set.of(12L), false);
+        PersonnelEmployeeCreateReqVO req = createRequest(12L);
+        req.setPassportNo("p-1 23");
+        assertCode(EMPLOYEE_PASSPORT_NO_DUPLICATE.getCode(), () -> service.createEmployee(req));
+        TenantContextHolder.setTenantId(2L);
+        assertNotNull(service.createEmployee(req));
+        TenantContextHolder.setTenantId(1L);
+        DataPermissionUtils.executeIgnore(() -> employeeMapper.deleteById(first.getId()));
+        assertNotNull(service.createEmployee(req));
+    }
+
+    @Test
+    void createAndHrEditRequireAuthorizedOldAndNewDepartments() {
+        scope(Set.of(12L), false);
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.createEmployee(createRequest(99L)));
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        PersonnelEmployeeUpdateReqVO req = updateRequest(employee);
+        req.setDeptId(99L);
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.updateEmployee(req));
+        employee.setDeptId(99L);
+        employee.setSiteManagerUserId(7L);
+        DataPermissionUtils.executeIgnore(() -> employeeMapper.updateById(employee));
+        req.setDeptId(12L);
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.updateEmployee(req));
+    }
+
+    @Test
+    void fieldContractsPhysicallyExcludeOtherTiersAndLifecycle() throws Exception {
+        Set<String> hrFields = java.util.Arrays.stream(PersonnelEmployeeUpdateReqVO.class.getDeclaredFields())
+                .map(java.lang.reflect.Field::getName).collect(java.util.stream.Collectors.toSet());
+        for (String field : List.of("chineseName", "englishName", "chinaIdNo", "localIdNo", "sex", "birthDate",
+                "bloodType", "employmentStatus", "userId")) {
+            assertFalse(hrFields.contains(field), field);
+        }
+        assertEquals(Set.of("id", "dutyStatus", "workLocation", "livingCamp", "shiftArrivalDate", "vacationDate",
+                        "phoneNo", "remarks"), java.util.Arrays.stream(PersonnelEmployeeSiteUpdateReqVO.class.getDeclaredFields())
+                .map(java.lang.reflect.Field::getName).collect(java.util.stream.Collectors.toSet()));
+        assertThrows(NoSuchFieldException.class, () -> PersonnelEmployeeCreateReqVO.class.getDeclaredField("userId"));
+    }
+
+    @Test
+    void siteManagerOnlyEditsOwnedEmployeesAndCannotUseHrOrLifecycleRoutes() {
+        PersonnelEmployeeDO owned = insertEmployee(99L);
+        owned.setSiteManagerUserId(7L);
+        employeeMapper.updateById(owned);
+        scope(Set.of(), true);
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:hr-edit")).thenReturn(false);
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:demobilize")).thenReturn(false);
+        PersonnelEmployeeSiteUpdateReqVO site = new PersonnelEmployeeSiteUpdateReqVO();
+        site.setId(owned.getId());
+        site.setWorkLocation("Line 1");
+        service.siteUpdateEmployee(site);
+        assertEquals("Line 1", service.getEmployee(owned.getId()).getWorkLocation());
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.updateEmployee(updateRequest(owned)));
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.demobilizeEmployee(owned.getId()));
+        PersonnelEmployeeDO other = insertEmployee(99L);
+        site.setId(other.getId());
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.siteUpdateEmployee(site));
+        scope(Set.of(), false);
+        site.setId(owned.getId());
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.siteUpdateEmployee(site));
+    }
+
+    @Test
+    void assigningAndClearingManagerRequiresExtraPermission() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        PersonnelEmployeeUpdateReqVO update = updateRequest(employee);
+        update.setSiteManagerUserId(8L);
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:assign-manager")).thenReturn(false);
+        assertCode(EMPLOYEE_ASSIGN_MANAGER_DENIED.getCode(), () -> service.updateEmployee(update));
+        PersonnelEmployeeCreateReqVO req = createRequest(12L);
+        req.setSiteManagerUserId(8L);
+        assertCode(EMPLOYEE_ASSIGN_MANAGER_DENIED.getCode(), () -> service.createEmployee(req));
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:assign-manager")).thenReturn(true);
+        service.updateEmployee(update);
+        assertEquals(8L, service.getEmployee(employee.getId()).getSiteManagerUserId());
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:assign-manager")).thenReturn(false);
+        update.setSiteManagerUserId(null);
+        assertCode(EMPLOYEE_ASSIGN_MANAGER_DENIED.getCode(), () -> service.updateEmployee(update));
+    }
+
+    @Test
+    void hrAndSiteCampChangesSyncInCountryProfileAndLeaveVacationProfileAlone() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employee.setSiteManagerUserId(7L);
+        employeeMapper.updateById(employee);
+        PersonnelEmployeeCnProfileDO profile = insertProfile(employee.getId());
+        PersonnelEmployeeUpdateReqVO update = updateRequest(employee);
+        update.setLivingCamp("Camp B");
+        service.updateEmployee(update);
+        assertEquals("Camp B", profileMapper.selectById(profile.getId()).getReportedCampName());
+        PersonnelEmployeeSiteUpdateReqVO site = new PersonnelEmployeeSiteUpdateReqVO();
+        site.setId(employee.getId());
+        site.setLivingCamp("Camp C");
+        service.siteUpdateEmployee(site);
+        assertEquals("Camp C", profileMapper.selectById(profile.getId()).getReportedCampName());
+        profile.setIsInProjectCountry(false);
+        profileMapper.updateById(profile);
+        site.setLivingCamp("Camp D");
+        service.siteUpdateEmployee(site);
+        assertEquals("Camp A", profileMapper.selectById(profile.getId()).getReportedCampName());
+    }
+
+    @Test
+    void blankCampRollsBackParentUpdateWhenProfileIsInCountry() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employee.setSiteManagerUserId(7L);
+        employeeMapper.updateById(employee);
+        insertProfile(employee.getId());
+        PersonnelEmployeeSiteUpdateReqVO site = new PersonnelEmployeeSiteUpdateReqVO();
+        site.setId(employee.getId());
+        site.setLivingCamp(" ");
+        assertCode(CN_PROFILE_REPORTED_CAMP_REQUIRED.getCode(), () -> service.siteUpdateEmployee(site));
+        assertEquals("Camp A", service.getEmployee(employee.getId()).getLivingCamp());
+    }
+
+    @Test
+    void identityCorrectionRequiresReasonAndPermissionAndSynchronizesOnlySex() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employee.setUserId(101L);
+        employeeMapper.updateById(employee);
+        PersonnelEmployeeIdentityCorrectReqVO req = new PersonnelEmployeeIdentityCorrectReqVO();
+        req.setId(employee.getId());
+        req.setSex(2);
+        req.setBloodType("O");
+        assertThrows(ConstraintViolationException.class, () -> service.correctIdentity(req));
+        req.setCorrectionReason("Source document corrected");
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:correct-identity")).thenReturn(false);
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.correctIdentity(req));
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:correct-identity")).thenReturn(true);
+        service.correctIdentity(req);
+        assertEquals(2, service.getEmployee(employee.getId()).getSex());
+        assertEquals("O", service.getEmployee(employee.getId()).getBloodType());
+        verify(adminUserApi).syncUserDeptAndSex(argThat(dto -> dto.getUserId().equals(101L)
+                && dto.getSex().equals(2) && dto.getDeptId() == null));
+        PersonnelEmployeeUpdateReqVO update = updateRequest(service.getEmployee(employee.getId()));
+        update.setDeptId(13L);
+        service.updateEmployee(update);
+        verify(adminUserApi).syncUserDeptAndSex(argThat(dto -> dto.getUserId().equals(101L)
+                && Long.valueOf(13L).equals(dto.getDeptId()) && dto.getSex() == null));
+    }
+
+    @Test
+    void demobilizeAndDeleteDisableAccountAndCascadeAndReactivateDoesNotEnableAccount() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employee.setUserId(101L);
+        employeeMapper.updateById(employee);
+        PersonnelEmployeeCnProfileDO profile = insertProfile(employee.getId());
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee.getId());
+        service.demobilizeEmployee(employee.getId());
+        service.demobilizeEmployee(employee.getId());
+        assertEquals("DEMOBILIZED", service.getEmployee(employee.getId()).getEmploymentStatus());
+        assertNotNull(profileMapper.selectById(profile.getId()));
+        service.reactivateEmployee(employee.getId());
+        assertEquals("ACTIVE", service.getEmployee(employee.getId()).getEmploymentStatus());
+        verify(adminUserApi, times(2)).disableUserAndRevokeTokens(101L);
+        service.deleteEmployee(employee.getId());
+        assertNull(employeeMapper.selectById(employee.getId()));
+        assertNull(profileMapper.selectById(profile.getId()));
+        assertNull(permitMapper.selectById(permit.getId()));
+        assertNull(jdbcTemplate.queryForObject("SELECT user_id FROM personnel_employee WHERE id = ?", Long.class, employee.getId()));
+        assertTrue(jdbcTemplate.queryForObject("SELECT deleted FROM personnel_employee WHERE id = ?", Boolean.class, employee.getId()));
+        verify(adminUserApi, times(3)).disableUserAndRevokeTokens(101L);
+    }
+
+    @Test
+    void adminDisableFailureLeavesEmployeeAndChildrenUntouched() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employee.setUserId(101L);
+        employeeMapper.updateById(employee);
+        PersonnelEmployeeCnProfileDO profile = insertProfile(employee.getId());
+        doThrow(new ServiceException(123, "admin cannot be disabled")).when(adminUserApi).disableUserAndRevokeTokens(101L);
+        assertThrows(ServiceException.class, () -> service.demobilizeEmployee(employee.getId()));
+        assertThrows(ServiceException.class, () -> service.deleteEmployee(employee.getId()));
+        assertEquals("ACTIVE", service.getEmployee(employee.getId()).getEmploymentStatus());
+        assertEquals(101L, service.getEmployee(employee.getId()).getUserId());
+        assertNotNull(profileMapper.selectById(profile.getId()));
+    }
+
+    @Test
+    void subtreeFilteringAndPathsUseCurrentDepartmentTreeAndReadScopeStillApplies() {
+        PersonnelEmployeeDO root = insertEmployee(12L);
+        insertEmployee(13L);
+        insertEmployee(99L);
+        when(deptApi.getChildDeptList(12L)).thenReturn(List.of(new DeptRespDTO().setId(13L)));
+        PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
+        req.setDeptId(12L);
+        assertEquals(2L, service.getEmployeePage(req).getTotal());
+        scope(Set.of(12L), false);
+        assertEquals(List.of(root.getId()), service.getEmployeePage(req).getList().stream().map(PersonnelEmployeeDO::getId).toList());
+        when(deptApi.getParentDeptList(12L)).thenReturn(List.of(new DeptRespDTO().setName("Production"),
+                new DeptRespDTO().setName("Company")));
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setName("Team"));
+        assertEquals("Company / Production / Team", service.getDeptPath(12L));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "disabled", "super-admin", "other-tenant"})
+    void provisionRejectsInvalidRolesBeforeCreatingAnything(String kind) {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        if (kind.equals("disabled")) {
+            when(roleApi.getRole(21L)).thenReturn(new RoleRespDTO().setId(21L).setCode("hr").setStatus(1));
+        } else if (kind.equals("super-admin")) {
+            when(roleApi.getRole(21L)).thenReturn(new RoleRespDTO().setId(21L).setCode("super_admin").setStatus(0));
+        }
+        // RoleApi.getRole is tenant-filtered: a foreign tenant's role is returned as absent.
+        PersonnelProvisionAccountReqVO req = provisionRequest(employee.getId());
+        assertCode(EMPLOYEE_ACCOUNT_ROLE_INVALID.getCode(), () -> service.provisionSystemAccount(req));
+        verify(adminUserApi, never()).createUserForEmployee(any());
+        assertNull(service.getEmployee(employee.getId()).getUserId());
+    }
+
+    @Test
+    void provisionUsesEmployeeDefaultsAndRejectsAlreadyBoundAccount() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employee.setChineseName("A".repeat(40));
+        employee.setEmail("test@example.com");
+        employee.setPostId(5L);
+        employeeMapper.updateById(employee);
+        insertProfile(employee.getId());
+        when(roleApi.getRole(21L)).thenReturn(new RoleRespDTO().setId(21L).setCode("personnel_hr").setStatus(0));
+        when(adminUserApi.createUserForEmployee(any())).thenReturn(101L);
+        PersonnelProvisionAccountReqVO req = provisionRequest(employee.getId());
+        assertEquals(101L, service.provisionSystemAccount(req));
+        assertEquals(101L, service.getEmployee(employee.getId()).getUserId());
+        verify(adminUserApi).createUserForEmployee(argThat(dto -> dto.getNickname().length() == 30
+                && dto.getDeptId().equals(12L) && dto.getCnMobile().equals("13800000000")
+                && dto.getPostIds().equals(Set.of(5L)) && dto.getRoleIds().equals(Set.of(21L))));
+        assertCode(EMPLOYEE_ACCOUNT_ALREADY_BOUND.getCode(), () -> service.provisionSystemAccount(req));
+    }
+
+    @Test
+    void bindValidatesStatusAndGlobalBindingAndSynchronizesAndUnbindDefaultsToDisable() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        PersonnelBindAccountReqVO req = new PersonnelBindAccountReqVO();
+        req.setEmployeeId(employee.getId());
+        req.setUserId(101L);
+        when(adminUserApi.getUser(101L)).thenReturn(new AdminUserRespDTO().setId(101L).setStatus(1));
+        assertCode(EMPLOYEE_USER_DISABLED.getCode(), () -> service.bindSystemAccount(req));
+        when(adminUserApi.getUser(101L)).thenReturn(new AdminUserRespDTO().setId(101L).setStatus(0));
+        service.bindSystemAccount(req);
+        verify(adminUserApi).syncUserDeptAndSex(argThat(dto -> dto.getUserId().equals(101L)
+                && dto.getDeptId().equals(12L) && dto.getSex().equals(0)));
+        PersonnelEmployeeDO other = insertEmployee(99L);
+        scope(Set.of(99L), false);
+        req.setEmployeeId(other.getId());
+        assertCode(EMPLOYEE_USER_ALREADY_BOUND.getCode(), () -> service.bindSystemAccount(req));
+        scope(Set.of(12L), false);
+        PersonnelUnbindAccountReqVO unbind = new PersonnelUnbindAccountReqVO();
+        unbind.setEmployeeId(employee.getId());
+        service.unbindSystemAccount(unbind);
+        service.unbindSystemAccount(unbind);
+        verify(adminUserApi).disableUserAndRevokeTokens(101L);
+        assertNull(service.getEmployee(employee.getId()).getUserId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"employeeNo", "chinaIdNo", "localIdNo", "passportNo"})
+    void rejectsEachNormalizedNaturalKeyCollision(String field) {
+        PersonnelEmployeeCreateReqVO req = createRequest(12L);
+        cn.hutool.core.util.ReflectUtil.setFieldValue(req, field, "AB123");
+        service.createEmployee(req);
+        cn.hutool.core.util.ReflectUtil.setFieldValue(req, field, " a-b 123 ");
+        int code = switch (field) {
+            case "employeeNo" -> EMPLOYEE_NO_DUPLICATE.getCode();
+            case "chinaIdNo" -> EMPLOYEE_CHINA_ID_NO_DUPLICATE.getCode();
+            case "localIdNo" -> EMPLOYEE_LOCAL_ID_NO_DUPLICATE.getCode();
+            default -> EMPLOYEE_PASSPORT_NO_DUPLICATE.getCode();
+        };
+        assertCode(code, () -> service.createEmployee(req));
+    }
+
+    @Test
+    void unbindCanPreserveAnAccountForMistakenBindingCorrection() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employee.setUserId(101L);
+        employeeMapper.updateById(employee);
+        PersonnelUnbindAccountReqVO req = new PersonnelUnbindAccountReqVO();
+        req.setEmployeeId(employee.getId());
+        req.setDisableAccount(false);
+        service.unbindSystemAccount(req);
+        assertNull(service.getEmployee(employee.getId()).getUserId());
+        verify(adminUserApi, never()).disableUserAndRevokeTokens(anyLong());
+    }
+
+    @Test
+    void missingLoginAndMissingScopeDenyWrites() {
+        SecurityContextHolder.clearContext();
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.createEmployee(createRequest(12L)));
+        scope(Set.of(), false);
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(null);
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.createEmployee(createRequest(12L)));
+    }
+
+    @Test
+    void tenantIsolationAlsoAppliesToGuardTargetLoading() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        TenantContextHolder.setTenantId(2L);
+        assertCode(EMPLOYEE_NOT_EXISTS.getCode(), () -> service.demobilizeEmployee(employee.getId()));
+        assertCode(EMPLOYEE_NOT_EXISTS.getCode(), () -> service.getEmployee(employee.getId()));
+    }
+
+    @Test
+    void projectJacksonSerializesSnowflakeAsStringAndMasksOnlyOrdinaryResponses() {
+        ObjectMapper mapper = JsonMapper.builder().addModule(new YudaoJacksonAutoConfiguration().timestampSupportModuleBean()).build();
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employee.setChinaIdNo("11010519491231002X");
+        employee.setPassportNo("AB123456");
+        employee.setLocalIdNo("CD123456");
+        employee.setPhoneNo("13800000000");
+        for (Class<?> type : List.of(PersonnelEmployeePageRespVO.class, PersonnelEmployeeDetailRespVO.class)) {
+            var json = mapper.readTree(mapper.writeValueAsString(BeanUtils.toBean(employee, type)));
+            assertTrue(json.get("id").isString());
+            assertEquals(employee.getId().toString(), json.get("id").asString());
+            assertTrue(json.get("deptId").isNumber());
+            assertEquals("110105**********2X", json.get("chinaIdNo").asString());
+            assertEquals("AB****56", json.get("passportNo").asString());
+            assertEquals("CD****56", json.get("localIdNo").asString());
+            assertEquals("13*******00", json.get("phoneNo").asString());
+        }
+        var sensitive = mapper.readTree(mapper.writeValueAsString(BeanUtils.toBean(employee, PersonnelEmployeeSensitiveRespVO.class)));
+        assertEquals("11010519491231002X", sensitive.get("chinaIdNo").asString());
+        assertEquals("AB123456", sensitive.get("passportNo").asString());
+        assertTrue(sensitive.get("id").isString());
+    }
+
+    private PersonnelEmployeeCreateReqVO createRequest(Long deptId) {
+        PersonnelEmployeeCreateReqVO req = new PersonnelEmployeeCreateReqVO();
+        req.setDeptId(deptId);
+        req.setEnglishName("Test Employee");
+        req.setNationality("Chinese");
+        req.setArea("A");
+        return req;
+    }
+
+    private PersonnelEmployeeDO insertEmployee(Long deptId) {
+        PersonnelEmployeeDO employee = new PersonnelEmployeeDO();
+        employee.setDeptId(deptId);
+        employee.setEnglishName("Test Employee");
+        employee.setNationality("Chinese");
+        employee.setLivingCamp("Camp A");
+        employeeMapper.insert(employee);
+        return employeeMapper.selectById(employee.getId()) == null ? employee : employeeMapper.selectById(employee.getId());
+    }
+
+    private PersonnelEmployeeUpdateReqVO updateRequest(PersonnelEmployeeDO employee) {
+        return BeanUtils.toBean(employee, PersonnelEmployeeUpdateReqVO.class);
+    }
+
+    private PersonnelEmployeeCnProfileDO insertProfile(Long employeeId) {
+        PersonnelEmployeeCnProfileDO profile = new PersonnelEmployeeCnProfileDO();
+        profile.setEmployeeId(employeeId);
+        profile.setPersonnelAttribute("EXPERT");
+        profile.setDepartmentName("Production");
+        profile.setCnPosition("Engineer");
+        profile.setDomesticPhone("13800000000");
+        profile.setIsInProjectCountry(true);
+        profile.setReportedCampName("Camp A");
+        profileMapper.insert(profile);
+        return profile;
+    }
+
+    private PersonnelEmployeeVisaPermitDO insertPermit(Long employeeId) {
+        PersonnelEmployeeVisaPermitDO permit = new PersonnelEmployeeVisaPermitDO();
+        permit.setEmployeeId(employeeId);
+        permit.setPermitCategory("WORK_PERMIT");
+        permit.setExpiryDate(LocalDate.of(2027, 1, 1));
+        permitMapper.insert(permit);
+        return permit;
+    }
+
+    private PersonnelProvisionAccountReqVO provisionRequest(Long employeeId) {
+        PersonnelProvisionAccountReqVO req = new PersonnelProvisionAccountReqVO();
+        req.setEmployeeId(employeeId);
+        req.setUsername("testuser");
+        req.setPassword("test1234");
+        req.setRoleIds(Set.of(21L));
+        return req;
+    }
+
+    private void scope(Set<Long> deptIds, boolean self) {
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(deptIds).setSelf(self));
+        SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(7L).setUserType(UserTypeEnum.ADMIN.getValue()), new org.springframework.mock.web.MockHttpServletRequest());
+    }
+
+    private void assertCode(Integer code, org.junit.jupiter.api.function.Executable action) {
+        assertEquals(code, assertThrows(ServiceException.class, action).getCode());
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class PermissionTestConfiguration {
+
+        @Bean
+        JdbcTemplate jdbcTemplate(javax.sql.DataSource dataSource) {
+            return new JdbcTemplate(dataSource);
+        }
+
+        @Bean
+        @Lazy(false)
+        TenantLineInnerInterceptor tenantLineInnerInterceptor(MybatisPlusInterceptor interceptor) {
+            TenantLineInnerInterceptor inner = new TenantLineInnerInterceptor(new TenantDatabaseInterceptor(new TenantProperties()));
+            MyBatisUtils.addInterceptor(interceptor, inner, 0);
+            return inner;
+        }
+
+        @Bean
+        @Lazy(false)
+        DataPermissionRuleHandler permissionHandler(MybatisPlusInterceptor interceptor, PermissionCommonApi permissionApi) {
+            DataPermissionRuleHandler handler = new DataPermissionRuleHandler(new DataPermissionRuleFactoryImpl(
+                    List.of(new PersonnelDataPermissionRule(permissionApi))));
+            MyBatisUtils.addInterceptor(interceptor, new DataPermissionInterceptor(handler), 0);
+            return handler;
+        }
+
+    }
+
+}
