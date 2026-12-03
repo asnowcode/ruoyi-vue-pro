@@ -6,7 +6,6 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -65,10 +64,18 @@ class PersonnelCodeNormalizeUtilsTest {
         assertNull(PersonnelCodeNormalizeUtils.birthDateFromChinaId(value));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"110105200102290021", "110101199013011234", "110101199000011234"})
+    void impossibleCalendarDateReturnsNullForImportFallback(String value) {
+        assertNull(PersonnelCodeNormalizeUtils.birthDateFromChinaId(value));
+    }
+
     @Test
-    void invalidCalendarDateIsRejected() {
-        assertThrows(DateTimeParseException.class,
-                () -> PersonnelCodeNormalizeUtils.birthDateFromChinaId("110105200102290021"));
+    void fullWidthCharactersAndDashVariantsNormalizeLikeAscii() {
+        assertEquals("E12", PersonnelCodeNormalizeUtils.normalizeNaturalKey("Ｅ－12"));
+        assertEquals("E12", PersonnelCodeNormalizeUtils.normalizeNaturalKey("e–1２"));
+        assertEquals(LocalDate.of(1990, 1, 1),
+                PersonnelCodeNormalizeUtils.birthDateFromChinaId("１１０１０１１９９００１０１１２３Ｘ"));
     }
 
 }
