@@ -528,6 +528,29 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         assertEquals(bind ? "NEW" : "OLD", employeeMapper.selectById(employee.getId()).getPassportNo());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void updateImportBoundsScopeAndDepartmentValidationCallsPerRequest(boolean commit) throws Exception {
+        List<Map<String, String>> rows = new ArrayList<>();
+        for (int i = 0; i < 401; i++) {
+            employee("Employee " + i, "P" + i, "E" + i);
+            rows.add(roster("Employee " + i, "P" + i));
+        }
+        var file = file(ROSTER_1, 1, rows);
+        clearInvocations(permissionApi, deptApi);
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        assertTrue(preview.getRows().stream().allMatch(row -> "UPDATE".equals(row.getStatus())));
+        if (commit) {
+            clearInvocations(permissionApi, deptApi);
+            var result = service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview));
+            assertTrue(result.isSuccess());
+            assertEquals(401, result.getUpdated());
+        }
+        assertAll(
+                () -> verify(permissionApi, atMost(commit ? 2 : 1)).getDeptDataPermission(7L),
+                () -> verify(deptApi, times(1)).validateDeptList(List.of(12L)));
+    }
+
     @Test
     void previewHidesOutOfScopeMatchesButKeepsTenantAndCommitRequiresHrOrAll() throws Exception {
         var employee = employee("Alice", "P1", "E1");
