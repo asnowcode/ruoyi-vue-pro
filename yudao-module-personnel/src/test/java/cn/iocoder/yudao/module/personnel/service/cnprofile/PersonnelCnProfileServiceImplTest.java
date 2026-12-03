@@ -299,6 +299,26 @@ class PersonnelCnProfileServiceImplTest extends BaseDbUnitTest {
         assertEquals("13812345678", service.getCnProfileByEmployee(req.getEmployeeId()).getDomesticPhone());
     }
 
+    @Test
+    void editingPositionFromMaskedProfilePreservesDomesticPhone() {
+        PersonnelEmployeeDO employee = employee(12L);
+        service.saveCnProfile(request(employee.getId()));
+        var mapper = JsonMapper.builder()
+                .addModule(new YudaoJacksonAutoConfiguration().timestampSupportModuleBean()).build();
+        var json = mapper.readTree(mapper.writeValueAsString(BeanUtils.toBean(
+                service.getCnProfileByEmployee(employee.getId()), PersonnelCnProfileRespVO.class)));
+        assertEquals("138****5678", json.get("domesticPhone").asString());
+        var form = JsonMapper.builder().disable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .build().treeToValue(json, PersonnelCnProfileSaveReqVO.class);
+        form.setCnPosition("Senior Engineer");
+
+        service.saveCnProfile(form);
+
+        PersonnelEmployeeCnProfileDO saved = service.getCnProfileByEmployee(employee.getId());
+        assertEquals("13812345678", saved.getDomesticPhone());
+        assertEquals("Senior Engineer", saved.getCnPosition());
+    }
+
     private PersonnelEmployeeDO employee(Long deptId) {
         PersonnelEmployeeDO employee = new PersonnelEmployeeDO();
         employee.setDeptId(deptId);
