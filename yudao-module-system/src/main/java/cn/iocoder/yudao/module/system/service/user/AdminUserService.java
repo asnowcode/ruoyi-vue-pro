@@ -49,6 +49,9 @@ public interface AdminUserService {
      */
     void updateUser(@Valid UserSaveReqVO updateReqVO);
 
+    /** 仅更新用户的部门与性别，空字段保持原值。 */
+    void updateUserDeptAndSex(Long id, Long deptId, Integer sex);
+
     /**
      * 更新用户的最后登陆信息
      *
@@ -118,6 +121,9 @@ public interface AdminUserService {
      * @return 用户对象信息
      */
     AdminUserDO getUserByMobile(String mobile);
+
+    /** 通过邮箱查询当前租户的用户。 */
+    AdminUserDO getUserByEmail(String email);
 
     /**
      * 获得用户分页列表

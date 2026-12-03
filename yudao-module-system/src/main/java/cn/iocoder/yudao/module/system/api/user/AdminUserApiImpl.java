@@ -2,16 +2,30 @@ package cn.iocoder.yudao.module.system.api.user;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.common.util.validation.ValidationUtils;
 import cn.iocoder.yudao.framework.datapermission.core.annotation.DataPermission;
 import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserCreateForEmployeeReqDTO;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserSyncOrgReqDTO;
+import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserSaveReqVO;
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
+import cn.iocoder.yudao.module.system.service.permission.PermissionService;
+import cn.iocoder.yudao.module.system.service.permission.RoleService;
 import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.annotation.Validated;
+
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 
 import java.util.Collection;
 import java.util.Collections;
@@ -26,12 +40,69 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
  * @author 芋道源码
  */
 @Service
+@Validated
 public class AdminUserApiImpl implements AdminUserApi {
+
+    private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();
 
     @Resource
     private AdminUserService userService;
     @Resource
     private DeptService deptService;
+    @Resource
+    private PermissionService permissionService;
+    @Resource
+    private RoleService roleService;
+
+    @Override
+    @DataPermission(enable = false)
+    @Transactional(rollbackFor = Exception.class)
+    public Long createUserForEmployee(AdminUserCreateForEmployeeReqDTO req) {
+        UserSaveReqVO user = BeanUtils.toBean(req, UserSaveReqVO.class);
+        user.setNickname(StrUtil.sub(req.getNickname(), 0, 30));
+        // 邮箱只是可选联系方式：不满足 UserSaveReqVO 校验或已被占用时置空，不阻断开户
+        String email = StrUtil.trimToNull(req.getEmail());
+        user.setEmail(email != null && VALIDATOR.validateValue(UserSaveReqVO.class, "email", email).isEmpty()
+                && userService.getUserByEmail(email) == null ? email : null);
+        if (req.getCnMobile() != null && req.getCnMobile().length() == 11
+                && ValidationUtils.isMobile(req.getCnMobile())
+                && userService.getUserByMobile(req.getCnMobile()) == null) {
+            user.setMobile(req.getCnMobile());
+        }
+        ValidationUtils.validate(user);
+        Long userId = userService.createUser(user);
+        if (CollUtil.isNotEmpty(req.getRoleIds())) {
+            permissionService.assignUserRole(userId, req.getRoleIds());
+        }
+        return userId;
+    }
+
+    @Override
+    @DataPermission(enable = false)
+    public void syncUserDeptAndSex(AdminUserSyncOrgReqDTO req) {
+        userService.updateUserDeptAndSex(req.getUserId(), req.getDeptId(), req.getSex());
+    }
+
+    @Override
+    @DataPermission(enable = false)
+    public void disableUserAndRevokeTokens(Long userId) {
+        userService.updateUserStatus(userId, CommonStatusEnum.DISABLE.getStatus());
+    }
+
+    @Override
+    @DataPermission(enable = false)
+    public Set<Long> getActiveUserIdsByRoleCode(String roleCode) {
+        RoleDO role = roleService.getRoleByCode(roleCode);
+        if (role == null || CommonStatusEnum.isDisable(role.getStatus())) {
+            return Collections.emptySet();
+        }
+        Set<Long> userIds = permissionService.getUserRoleIdListByRoleId(Collections.singleton(role.getId()));
+        if (CollUtil.isEmpty(userIds)) {
+            return Collections.emptySet();
+        }
+        return convertSet(userService.getUserList(userIds), AdminUserDO::getId,
+                user -> CommonStatusEnum.isEnable(user.getStatus()));
+    }
 
     @Override
     @DataPermission(enable = false) // 忽略数据权限，避免因为过滤，导致无法查询用户。类似：https://github.com/YunaiV/ruoyi-vue-pro/issues/1051
