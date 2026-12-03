@@ -125,6 +125,51 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
         assertEquals(days < 0 ? "EXPIRED" : days <= 30 ? "EXPIRING" : "VALID", permit.getProcessStatus());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"APPLYING", "CANCELLED", "NO_EXPIRY"})
+    void promoteRejectsPermitsThatCannotReceiveExpiryAlerts(String state) {
+        PersonnelEmployeeDO employee = employee();
+        Long current = service.createVisaPermit(request(employee.getId(), "WORK_PERMIT", 90, true));
+        PersonnelVisaPermitSaveReqVO req = request(employee.getId(), "WORK_PERMIT", 7, false);
+        if ("NO_EXPIRY".equals(state)) {
+            req.setExpiryDate(null);
+        } else {
+            req.setProcessStatus(state);
+        }
+        Long target = service.createVisaPermit(req);
+        assertCode(1_055_110_003, () -> service.promoteVisaPermit(target));
+        assertTrue(permitMapper.selectById(current).getIsCurrent());
+        assertFalse(permitMapper.selectById(target).getIsCurrent());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void updateCannotChangeCurrentFlag(boolean current) {
+        Long id = service.createVisaPermit(request(employee().getId(), "WORK_PERMIT", 90, current));
+        PersonnelVisaPermitSaveReqVO req = BeanUtils.toBean(permitMapper.selectById(id), PersonnelVisaPermitSaveReqVO.class);
+        req.setIsCurrent(!current);
+        service.updateVisaPermit(req);
+        assertEquals(current, permitMapper.selectById(id).getIsCurrent());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"APPLYING", "CANCELLED"})
+    void updateCannotDisableExpiryAlertsForCurrentPermit(String state) {
+        Long id = service.createVisaPermit(request(employee().getId(), "WORK_PERMIT", 7, true));
+        PersonnelVisaPermitSaveReqVO req = BeanUtils.toBean(permitMapper.selectById(id), PersonnelVisaPermitSaveReqVO.class);
+        req.setProcessStatus(state);
+        assertCode(1_055_110_003, () -> service.updateVisaPermit(req));
+        assertEquals("EXPIRING", permitMapper.selectById(id).getProcessStatus());
+    }
+
+    @Test
+    void createCurrentPermitRequiresExpiryDate() {
+        PersonnelVisaPermitSaveReqVO req = request(employee().getId(), "WORK_PERMIT", 7, true);
+        req.setExpiryDate(null);
+        assertCode(1_055_110_003, () -> service.createVisaPermit(req));
+        assertTrue(permitMapper.selectList().isEmpty());
+    }
+
     @Test
     void concurrentPromotionsSerializeOnParentEvenWithNoPriorCurrentPermit() throws Exception {
         PersonnelEmployeeDO employee = employee();
@@ -166,9 +211,9 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
         service.scanAndNotifyExpiringPermits();
         assertEquals(0, permitMapper.selectById(id).getLastAlertThreshold());
         req.setExpiryDate(null);
-        service.updateVisaPermit(req);
-        assertNull(permitMapper.selectById(id).getExpiryDate());
-        assertNull(permitMapper.selectById(id).getLastAlertThreshold());
+        assertCode(1_055_110_003, () -> service.updateVisaPermit(req));
+        assertEquals(today().minusDays(1), permitMapper.selectById(id).getExpiryDate());
+        assertEquals(0, permitMapper.selectById(id).getLastAlertThreshold());
     }
 
     @Test
@@ -522,6 +567,7 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
         req.setPermitCategory(category);
         req.setExpiryDate(today().plusDays(days));
         req.setIsCurrent(current);
+        req.setProcessStatus("VALID");
         req.setPermitNo("PERMIT1");
         return req;
     }
