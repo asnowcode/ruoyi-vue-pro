@@ -80,6 +80,7 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
         login();
         when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
         when(adminUserApi.getActiveUserIdsByRoleCode("personnel_hr")).thenReturn(Set.of(11L));
+        when(permissionApi.getDeptDataPermission(11L)).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
         when(notifyApi.sendSingleMessageToAdmin(any())).thenReturn(100L);
     }
 
@@ -407,6 +408,57 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
         assertTrue(result.missingHr());
         assertTrue(result.toString().startsWith("WARN"));
         assertNull(permitMapper.selectById(permit.getId()).getLastAlertThreshold());
+    }
+
+    @Test
+    void hrAlertsRespectEachRecipientsDeptScopeResolvedOncePerScan() {
+        when(adminUserApi.getActiveUserIdsByRoleCode("personnel_hr")).thenReturn(Set.of(11L, 13L, 14L, 15L));
+        when(permissionApi.getDeptDataPermission(11L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(Set.of(12L)));
+        when(permissionApi.getDeptDataPermission(13L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(Set.of(99L)));
+        when(permissionApi.getDeptDataPermission(14L)).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
+        when(permissionApi.getDeptDataPermission(15L)).thenReturn(new DeptDataPermissionRespDTO().setSelf(true));
+        for (int i = 0; i < 2; i++) {
+            PersonnelEmployeeDO employee = employee();
+            employee.setDeptId(99L);
+            employeeMapper.updateById(employee);
+            insertPermit(employee.getId(), 7, true);
+        }
+
+        var result = service.scanAndNotifyExpiringPermits();
+
+        assertEquals(4, result.sentOk());
+        assertEquals(2, result.alerts());
+        verify(notifyApi, times(2)).sendSingleMessageToAdmin(argThat(req -> req.getUserId().equals(13L)));
+        verify(notifyApi, times(2)).sendSingleMessageToAdmin(argThat(req -> req.getUserId().equals(14L)));
+        verify(notifyApi, never()).sendSingleMessageToAdmin(argThat(req -> Set.of(11L, 15L).contains(req.getUserId())));
+        for (long userId : new long[]{11L, 13L, 14L, 15L}) {
+            verify(permissionApi).getDeptDataPermission(userId);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void outOfScopeHrLeavesThresholdUnsetUnlessSiteManagerReceivesAlert(boolean hasManager) {
+        PersonnelEmployeeDO employee = employee();
+        employee.setDeptId(99L);
+        if (hasManager) {
+            employee.setSiteManagerUserId(12L);
+            when(adminUserApi.getUser(12L)).thenReturn(new AdminUserRespDTO().setId(12L).setStatus(0));
+        }
+        employeeMapper.updateById(employee);
+        when(permissionApi.getDeptDataPermission(11L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(Set.of(12L)));
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee.getId(), 7, true);
+
+        var result = service.scanAndNotifyExpiringPermits();
+
+        assertEquals(hasManager ? 1 : 0, result.sentOk());
+        assertEquals(hasManager ? 1 : 0, result.alerts());
+        assertEquals(0, result.failed());
+        assertEquals(hasManager ? 7 : null, permitMapper.selectById(permit.getId()).getLastAlertThreshold());
+        verify(notifyApi, never()).sendSingleMessageToAdmin(argThat(req -> req.getUserId().equals(11L)));
+        if (hasManager) {
+            verify(notifyApi).sendSingleMessageToAdmin(argThat(req -> req.getUserId().equals(12L)));
+        }
     }
 
     @Test
