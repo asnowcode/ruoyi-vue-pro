@@ -177,6 +177,17 @@ public class AdminUserServiceImpl implements AdminUserService {
         LogRecordContext.putVariable("user", oldUser);
     }
 
+    @Override
+    public void updateUserDeptAndSex(Long id, Long deptId, Integer sex) {
+        validateUserExists(id);
+        if (deptId != null) {
+            deptService.validateDeptList(Collections.singleton(deptId));
+        }
+        if (deptId != null || sex != null) {
+            userMapper.updateById(new AdminUserDO().setId(id).setDeptId(deptId).setSex(sex));
+        }
+    }
+
     private void updateUserPost(UserSaveReqVO reqVO, AdminUserDO updateObj) {
         Long userId = reqVO.getId();
         Set<Long> dbPostIds = convertSet(userPostMapper.selectListByUserId(userId), UserPostDO::getPostId);
@@ -348,6 +359,11 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Override
     public AdminUserDO getUserByMobile(String mobile) {
         return userMapper.selectByMobile(mobile);
+    }
+
+    @Override
+    public AdminUserDO getUserByEmail(String email) {
+        return userMapper.selectByEmail(email);
     }
 
     @Override

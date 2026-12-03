@@ -2,12 +2,17 @@ package cn.iocoder.yudao.module.system.api.user;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserCreateForEmployeeReqDTO;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserSyncOrgReqDTO;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Admin 用户 API 接口
@@ -15,6 +20,18 @@ import java.util.Map;
  * @author 芋道源码
  */
 public interface AdminUserApi {
+
+    /** 为员工创建账号并分配角色。 */
+    Long createUserForEmployee(@NotNull @Valid AdminUserCreateForEmployeeReqDTO req);
+
+    /** 仅同步员工账号的部门与性别。 */
+    void syncUserDeptAndSex(@NotNull @Valid AdminUserSyncOrgReqDTO req);
+
+    /** 停用账号并撤销令牌，管理员账号须先解除管理员角色。 */
+    void disableUserAndRevokeTokens(@NotNull Long userId);
+
+    /** 获得当前租户持有指定角色的启用用户编号。 */
+    Set<Long> getActiveUserIdsByRoleCode(String roleCode);
 
     /**
      * 通过用户 ID 查询用户
