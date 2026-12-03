@@ -127,6 +127,9 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     public void correctIdentity(PersonnelEmployeeIdentityCorrectReqVO reqVO) {
         PersonnelEmployeeDO old = accessGuard.assertCanManageEmployee(reqVO.getId(),
                 "personnel:employee:correct-identity");
+        if (StrUtil.contains(reqVO.getChinaIdNo(), '*') || StrUtil.contains(reqVO.getLocalIdNo(), '*')) {
+            throw exception(EMPLOYEE_ID_NO_MASKED);
+        }
         PersonnelEmployeeDO update = BeanUtils.toBean(reqVO, PersonnelEmployeeDO.class);
         normalize(update);
         validateNaturalKeys(update);

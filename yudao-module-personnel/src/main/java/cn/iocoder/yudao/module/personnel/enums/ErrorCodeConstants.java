@@ -23,6 +23,7 @@ public interface ErrorCodeConstants {
     ErrorCode EMPLOYEE_NATURAL_KEY_TOO_LONG = new ErrorCode(1_055_100_012, "规范化后的员工编号或证件号码超出长度限制");
 
     ErrorCode EMPLOYEE_ACCOUNT_ROLE_ASSIGN_DENIED = new ErrorCode(1_055_100_013, "开通账号并分配角色需要系统角色分配权限");
+    ErrorCode EMPLOYEE_ID_NO_MASKED = new ErrorCode(1_055_100_014, "身份证号不能提交脱敏值");
 
     // ========== 中方档案 1-055-105-000 ==========
     ErrorCode CN_PROFILE_NATIONALITY_INVALID = new ErrorCode(1_055_105_001, "仅中国籍员工可维护中方档案");
