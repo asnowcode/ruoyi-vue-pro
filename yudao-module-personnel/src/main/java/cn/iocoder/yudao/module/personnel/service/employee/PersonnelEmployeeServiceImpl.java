@@ -98,14 +98,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             update.setPlant(derivePlant(update.getArea()));
         }
         validateNaturalKeys(update);
-        // The HR form carries every B-tier column, so a field left empty clears it.
-        UpdateWrapper<PersonnelEmployeeDO> wrapper = new UpdateWrapper<PersonnelEmployeeDO>().eq("id", update.getId());
-        for (Field field : ReflectUtil.getFields(PersonnelEmployeeUpdateReqVO.class)) {
-            if (!Modifier.isStatic(field.getModifiers()) && ReflectUtil.getFieldValue(update, field.getName()) == null) {
-                wrapper.set(StrUtil.toUnderlineCase(field.getName()), null);
-            }
-        }
-        employeeMapper.update(update, wrapper);
+        updateForm(update, PersonnelEmployeeUpdateReqVO.class);
         syncCamp(old, update.getLivingCamp());
         if (old.getUserId() != null) {
             syncAccount(old.getUserId(), update.getDeptId(), null);
@@ -117,7 +110,12 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     public void siteUpdateEmployee(PersonnelEmployeeSiteUpdateReqVO reqVO) {
         PersonnelEmployeeDO old = accessGuard.assertCanSiteEditEmployee(reqVO.getId());
         PersonnelEmployeeDO update = BeanUtils.toBean(reqVO, PersonnelEmployeeDO.class);
-        employeeMapper.updateById(update);
+        update.setDutyStatus(StrUtil.trimToNull(update.getDutyStatus()));
+        update.setWorkLocation(StrUtil.trimToNull(update.getWorkLocation()));
+        update.setLivingCamp(StrUtil.trimToNull(update.getLivingCamp()));
+        update.setPhoneNo(StrUtil.trimToNull(update.getPhoneNo()));
+        update.setRemarks(StrUtil.trimToNull(update.getRemarks()));
+        updateForm(update, PersonnelEmployeeSiteUpdateReqVO.class);
         syncCamp(old, update.getLivingCamp());
     }
 
@@ -291,6 +289,17 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             disableAccount(employee);
         }
         setAccount(employee.getId(), null);
+    }
+
+    private void updateForm(PersonnelEmployeeDO update, Class<?> formType) {
+        // Both full forms clear omitted fields while keeping columns outside their tier untouched.
+        UpdateWrapper<PersonnelEmployeeDO> wrapper = new UpdateWrapper<PersonnelEmployeeDO>().eq("id", update.getId());
+        for (Field field : ReflectUtil.getFields(formType)) {
+            if (!Modifier.isStatic(field.getModifiers()) && ReflectUtil.getFieldValue(update, field.getName()) == null) {
+                wrapper.set(StrUtil.toUnderlineCase(field.getName()), null);
+            }
+        }
+        employeeMapper.update(update, wrapper);
     }
 
     private void normalize(PersonnelEmployeeDO employee) {

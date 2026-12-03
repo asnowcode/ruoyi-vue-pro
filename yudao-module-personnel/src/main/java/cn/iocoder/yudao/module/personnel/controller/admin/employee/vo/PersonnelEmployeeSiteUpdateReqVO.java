@@ -8,7 +8,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Set;
 
-@Schema(description = "管理后台 - 员工 Request VO")
+/** 现场经理七字段全量表单；未提供的字段会清空，空白文本按 null 保存。 */
+@Schema(description = "管理后台 - 现场经理七字段全量更新，未提供的字段会清空，空白文本按 null 保存")
 @Data
 public class PersonnelEmployeeSiteUpdateReqVO {
 
