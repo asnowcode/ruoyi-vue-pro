@@ -394,6 +394,58 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
         return employee;
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"CANCELLED", "APPLYING"})
+    void scanLeavesCancelledAndApplyingCurrentPermitsAlone(String status) {
+        PersonnelEmployeeDO employee = employee();
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee.getId(), 5, true);
+        permitMapper.updateById(new PersonnelEmployeeVisaPermitDO().setId(permit.getId()).setProcessStatus(status));
+
+        var result = service.scanAndNotifyExpiringPermits();
+
+        assertEquals(status, permitMapper.selectById(permit.getId()).getProcessStatus());
+        assertEquals(0, result.refreshed());
+        assertEquals(0, result.sentOk());
+        verify(notifyApi, never()).sendSingleMessageToAdmin(any());
+    }
+
+    @Test
+    void expiryEditKeepsAnExplicitApplyingStatus() {
+        PersonnelEmployeeDO employee = employee();
+        Long id = service.createVisaPermit(request(employee.getId(), "WORK_PERMIT", 400, false));
+        PersonnelVisaPermitSaveReqVO req = BeanUtils.toBean(permitMapper.selectById(id), PersonnelVisaPermitSaveReqVO.class);
+        req.setProcessStatus("APPLYING");
+        req.setExpiryDate(today().plusDays(700));
+
+        service.updateVisaPermit(req);
+
+        assertEquals("APPLYING", permitMapper.selectById(id).getProcessStatus());
+    }
+
+    @Test
+    void updateClearsOptionalFieldsLeftEmpty() {
+        PersonnelEmployeeDO employee = employee();
+        PersonnelVisaPermitSaveReqVO create = request(employee.getId(), "WORK_PERMIT", 400, false);
+        create.setRemarks("old remark");
+        create.setAttachmentUrl("http://a");
+        create.setIssueDate(today());
+        Long id = service.createVisaPermit(create);
+        PersonnelVisaPermitSaveReqVO req = BeanUtils.toBean(permitMapper.selectById(id), PersonnelVisaPermitSaveReqVO.class);
+        req.setRemarks(null);
+        req.setAttachmentUrl(null);
+        req.setIssueDate(null);
+        req.setPermitNo(null);
+
+        service.updateVisaPermit(req);
+
+        PersonnelEmployeeVisaPermitDO saved = permitMapper.selectById(id);
+        assertNull(saved.getRemarks());
+        assertNull(saved.getAttachmentUrl());
+        assertNull(saved.getIssueDate());
+        assertNull(saved.getPermitNo());
+        assertEquals("Niger", saved.getIssuingCountry());
+    }
+
     private PersonnelVisaPermitSaveReqVO request(Long employeeId, String category, int days, boolean current) {
         PersonnelVisaPermitSaveReqVO req = new PersonnelVisaPermitSaveReqVO();
         req.setEmployeeId(employeeId);
