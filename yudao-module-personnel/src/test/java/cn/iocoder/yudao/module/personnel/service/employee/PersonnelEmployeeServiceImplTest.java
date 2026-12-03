@@ -759,7 +759,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
             assertTrue(json.get("id").isString());
             assertEquals(employee.getId().toString(), json.get("id").asString());
             assertTrue(json.get("deptId").isNumber());
-            assertEquals("110105**********2X", json.get("chinaIdNo").asString());
+            assertEquals("110105************", json.get("chinaIdNo").asString());
             assertEquals("AB****56", json.get("passportNo").asString());
             assertEquals("CD****56", json.get("localIdNo").asString());
             assertEquals("13*******00", json.get("phoneNo").asString());
