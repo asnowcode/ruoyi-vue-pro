@@ -256,6 +256,32 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"APPLYING", "CANCELLED", "HISTORY"})
+    void passOnePreservesConcurrentHumanStatusAndCurrentChanges(String change) {
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee().getId(), 5, true);
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        List<PersonnelEmployeeVisaPermitDO> snapshot = permitMapper.selectList();
+        doAnswer(invocation -> {
+            if ("HISTORY".equals(change)) {
+                jdbc.update("UPDATE personnel_employee_visa_permit SET is_current = false WHERE id = ?", permit.getId());
+            } else {
+                jdbc.update("UPDATE personnel_employee_visa_permit SET process_status = ? WHERE id = ?", change, permit.getId());
+            }
+            return snapshot;
+        }).when(permitMapper).selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+
+        var result = service.scanAndNotifyExpiringPermits();
+
+        PersonnelEmployeeVisaPermitDO saved = permitMapper.selectById(permit.getId());
+        assertEquals("HISTORY".equals(change) ? "VALID" : change, saved.getProcessStatus());
+        assertEquals(!"HISTORY".equals(change), saved.getIsCurrent());
+        assertEquals(0, result.refreshed());
+        assertEquals(0, result.sentOk());
+        assertNull(saved.getLastAlertThreshold());
+        verify(notifyApi, never()).sendSingleMessageToAdmin(any());
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {60, 30, 15, 7, 0, -3})
     void everyThresholdIncludingOverdueSendsOnceAcrossConsecutiveRuns(int days) {
         PersonnelEmployeeDO employee = employee();
