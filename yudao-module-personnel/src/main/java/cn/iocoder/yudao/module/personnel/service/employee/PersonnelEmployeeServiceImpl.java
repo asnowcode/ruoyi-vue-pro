@@ -362,7 +362,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     private void syncCamp(PersonnelEmployeeDO employee, String camp) {
         camp = StrUtil.trimToNull(camp);
         if (!"Chinese".equals(employee.getNationality())
-                || (camp != null && Objects.equals(employee.getLivingCamp(), camp))) {
+                || Objects.equals(StrUtil.trimToNull(employee.getLivingCamp()), camp)) {
             return;
         }
         PersonnelEmployeeCnProfileDO profile = profileMapper.selectOne(PersonnelEmployeeCnProfileDO::getEmployeeId, employee.getId());
