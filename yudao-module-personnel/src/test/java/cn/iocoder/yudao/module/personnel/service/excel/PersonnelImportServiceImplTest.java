@@ -117,6 +117,26 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"false, true", "true, false", "false, false"})
+    void previewAndCommitRequireImportAndSensitiveQueryPermissions(boolean canImport, boolean canQuerySensitive) throws Exception {
+        var file = file(ROSTER_1, 1, List.of(roster("Alice", "P1")));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:import")).thenReturn(canImport);
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:query-sensitive")).thenReturn(canQuerySensitive);
+        assertAll(
+                () -> assertEquals(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), assertThrows(ServiceException.class,
+                        () -> service.previewImport(file, "ROSTER_GENERAL", 12L)).getCode()),
+                () -> assertEquals(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), assertThrows(ServiceException.class,
+                        () -> service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview))).getCode()));
+        assertEquals(0L, employeeMapper.selectCount());
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:import")).thenReturn(true);
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:query-sensitive")).thenReturn(true);
+        var allowed = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        assertEquals("CREATE", allowed.getRows().getFirst().getStatus());
+        assertTrue(service.commitImport(file, "ROSTER_GENERAL", 12L, payload(allowed)).isSuccess());
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {1, 3, 4})
     void adaptsExactRosterHeadersAndNormalizesNationalityAndKeys(int headerRow) throws Exception {
         List<String> headers = switch (headerRow) { case 1 -> ROSTER_1; case 3 -> ROSTER_3; default -> ROSTER_4; };
