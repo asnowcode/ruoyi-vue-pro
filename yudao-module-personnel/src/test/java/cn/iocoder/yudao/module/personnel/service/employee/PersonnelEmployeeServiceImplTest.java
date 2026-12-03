@@ -42,6 +42,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -375,6 +376,42 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertCode(EMPLOYEE_ACCOUNT_ALREADY_BOUND.getCode(), () -> service.provisionSystemAccount(req));
     }
 
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {99L})
+    void departmentScopedBindRejectsAccountsOutsideScopeWithoutMovingOrDisablingThem(Long userDeptId) {
+        scope(Set.of(12L), true);
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        when(adminUserApi.getUser(500L)).thenReturn(new AdminUserRespDTO()
+                .setId(500L).setDeptId(userDeptId).setStatus(0));
+        PersonnelBindAccountReqVO req = new PersonnelBindAccountReqVO();
+        req.setEmployeeId(employee.getId());
+        req.setUserId(500L);
+
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.bindSystemAccount(req));
+        assertNull(service.getEmployee(employee.getId()).getUserId());
+        verify(adminUserApi, never()).syncUserDeptAndSex(any());
+        service.demobilizeEmployee(employee.getId());
+        verify(adminUserApi, never()).disableUserAndRevokeTokens(anyLong());
+    }
+
+    @Test
+    void departmentScopedBindAllowsAccountsInAnotherAuthorizedDepartment() {
+        scope(Set.of(12L, 13L), false);
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        when(adminUserApi.getUser(500L)).thenReturn(new AdminUserRespDTO()
+                .setId(500L).setDeptId(13L).setStatus(0));
+        PersonnelBindAccountReqVO req = new PersonnelBindAccountReqVO();
+        req.setEmployeeId(employee.getId());
+        req.setUserId(500L);
+
+        service.bindSystemAccount(req);
+
+        assertEquals(500L, service.getEmployee(employee.getId()).getUserId());
+        verify(adminUserApi).syncUserDeptAndSex(argThat(dto -> dto.getUserId().equals(500L)
+                && dto.getDeptId().equals(12L)));
+    }
+
     @Test
     void bindValidatesStatusAndGlobalBindingAndSynchronizesAndUnbindDefaultsToDisable() {
         PersonnelEmployeeDO employee = insertEmployee(12L);
@@ -383,7 +420,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         req.setUserId(101L);
         when(adminUserApi.getUser(101L)).thenReturn(new AdminUserRespDTO().setId(101L).setStatus(1));
         assertCode(EMPLOYEE_USER_DISABLED.getCode(), () -> service.bindSystemAccount(req));
-        when(adminUserApi.getUser(101L)).thenReturn(new AdminUserRespDTO().setId(101L).setStatus(0));
+        when(adminUserApi.getUser(101L)).thenReturn(new AdminUserRespDTO().setId(101L).setDeptId(99L).setStatus(0));
         service.bindSystemAccount(req);
         verify(adminUserApi).syncUserDeptAndSex(argThat(dto -> dto.getUserId().equals(101L)
                 && dto.getDeptId().equals(12L) && dto.getSex().equals(0)));
