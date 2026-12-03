@@ -408,6 +408,20 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals("Camp A", profileMapper.selectById(profile.getId()).getReportedCampName());
     }
 
+    @Test
+    void campSyncFollowsTheNationalityAfterTheUpdate() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        PersonnelEmployeeCnProfileDO profile = insertProfile(employee.getId());
+        PersonnelEmployeeUpdateReqVO update = updateRequest(employee);
+        update.setNationality("Nigerien");
+        update.setLivingCamp(null);
+
+        service.updateEmployee(update);
+
+        assertNull(service.getEmployee(employee.getId()).getLivingCamp());
+        assertEquals("Camp A", profileMapper.selectById(profile.getId()).getReportedCampName());
+    }
+
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", " "})
