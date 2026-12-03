@@ -100,7 +100,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         }
         validateNaturalKeys(update);
         updateForm(update, PersonnelEmployeeUpdateReqVO.class);
-        syncCamp(old, update.getLivingCamp());
+        syncCamp(old, update.getNationality(), update.getLivingCamp());
         if (old.getUserId() != null) {
             syncAccount(old.getUserId(), update.getDeptId(), null);
         }
@@ -117,7 +117,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         update.setPhoneNo(StrUtil.trimToNull(update.getPhoneNo()));
         update.setRemarks(StrUtil.trimToNull(update.getRemarks()));
         updateForm(update, PersonnelEmployeeSiteUpdateReqVO.class);
-        syncCamp(old, update.getLivingCamp());
+        syncCamp(old, old.getNationality(), update.getLivingCamp());
     }
 
     @Override
@@ -367,9 +367,9 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         }
     }
 
-    private void syncCamp(PersonnelEmployeeDO employee, String camp) {
+    private void syncCamp(PersonnelEmployeeDO employee, String nationality, String camp) {
         camp = StrUtil.trimToNull(camp);
-        if (!"Chinese".equals(employee.getNationality())
+        if (!"Chinese".equals(nationality)
                 || Objects.equals(StrUtil.trimToNull(employee.getLivingCamp()), camp)) {
             return;
         }
