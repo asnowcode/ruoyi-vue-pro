@@ -387,41 +387,63 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         assertEquals(0L, profileMapper.selectCount());
     }
 
-    @Test
-    void matchingReadsGrowBy200RowChunksInPreviewAndCommit() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"CNPC_CN_REPORT", "ROSTER_GENERAL"})
+    void matchingReadsGrowBy200RowChunksInPreviewAndCommit(String template) throws Exception {
+        boolean cnReport = "CNPC_CN_REPORT".equals(template);
         var rows = new ArrayList<Map<String, String>>();
         for (int i = 0; i < 401; i++) {
-            rows.add(cn("员工" + i, "P" + i));
+            rows.add(cnReport ? cn("员工" + i, "P" + i) : roster("Employee " + i, "P" + i));
         }
-        var file = file(CN, 6, rows);
+        var file = file(cnReport ? CN : ROSTER_1, 6, rows);
         List<Long> previewReads = new ArrayList<>();
         List<Long> commitReads = new ArrayList<>();
         for (int pass = 0; pass < 2; pass++) {
             clearInvocations(employeeMapper, profileMapper);
-            var preview = service.previewImport(file, "CNPC_CN_REPORT", 12L);
+            var preview = service.previewImport(file, template, 12L);
             previewReads.add(matchingReads());
             String status = pass == 0 ? "CREATE" : "UPDATE";
             assertTrue(preview.getRows().stream().allMatch(row -> status.equals(row.getStatus())));
             clearInvocations(employeeMapper, profileMapper);
-            var result = service.commitImport(file, "CNPC_CN_REPORT", 12L, payload(preview));
+            var result = service.commitImport(file, template, 12L, payload(preview));
             commitReads.add(matchingReads());
             assertTrue(result.isSuccess(), result.toString());
             assertEquals(401, pass == 0 ? result.getCreated() : result.getUpdated());
         }
-        System.out.printf("401-row matching reads: preview=%s, commit=%s%n", previewReads, commitReads);
+        if (!cnReport) {
+            rows.forEach(row -> row.put("Passport No.", "NEW" + row.get("Passport No.")));
+            var conflicts = file(ROSTER_1, 6, rows);
+            clearInvocations(employeeMapper, profileMapper);
+            var preview = service.previewImport(conflicts, template, 12L);
+            previewReads.add(matchingReads());
+            assertTrue(preview.getRows().stream().allMatch(row -> "CONFLICT_NEED_REVIEW".equals(row.getStatus())
+                    && row.getCandidates().size() == 1));
+            var request = payload(preview);
+            preview.getRows().forEach(row -> {
+                var resolution = new PersonnelImportCommitReqVO.Resolution();
+                resolution.setRowIndex(row.getRowIndex());
+                resolution.setAction(SKIP);
+                request.getResolutions().add(resolution);
+            });
+            clearInvocations(employeeMapper, profileMapper);
+            var result = service.commitImport(conflicts, template, 12L, request);
+            commitReads.add(matchingReads());
+            assertTrue(result.isSuccess());
+            assertEquals(401, result.getSkipped());
+        }
+        System.out.printf("401-row %s matching reads: preview=%s, commit=%s%n", template, previewReads, commitReads);
         assertAll(
-                () -> assertTrue(previewReads.stream().allMatch(count -> count <= 3 * 6), previewReads.toString()),
-                () -> assertTrue(commitReads.stream().allMatch(count -> count <= 3 * 12), commitReads.toString()));
+                () -> assertTrue(previewReads.stream().allMatch(count -> count <= 3 * 3), previewReads.toString()),
+                () -> assertTrue(commitReads.stream().allMatch(count -> count <= 3 * 6), commitReads.toString()));
         assertEquals(401L, employeeMapper.selectCount());
-        assertEquals(401L, profileMapper.selectCount());
+        assertEquals(cnReport ? 401L : 0L, profileMapper.selectCount());
     }
 
     private long matchingReads() {
         return List.of(employeeMapper, profileMapper).stream()
                 .flatMap(mapper -> mockingDetails(mapper).getInvocations().stream())
                 .filter(call -> switch (call.getMethod().getName()) {
-                    case "selectListByNaturalKeys" -> true;
-                    case "selectList" -> call.getArguments().length == 1;
+                    case "selectListByNaturalKeys", "selectList" -> true;
                     case "selectOne" -> call.getArguments().length == 2;
                     default -> false;
                 }).count();

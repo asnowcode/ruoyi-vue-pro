@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.personnel.service.excel;
 
+import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ReflectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
@@ -84,10 +85,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         List<ImportRow> rows = parse(file, templateType, defaultDeptId);
         PersonnelImportPreviewRespVO response = new PersonnelImportPreviewRespVO();
         response.setFileSha256(digest(file));
-        for (ImportRow row : rows) {
-            match(row);
-            response.getRows().add(row.getResult());
-        }
+        rows.forEach(row -> response.getRows().add(row.getResult()));
         return response;
     }
 
@@ -125,7 +123,6 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         // Lock in ID order; every personnel child writer also locks its parent employee.
         Set<Long> lockIds = new TreeSet<>();
         for (ImportRow row : rows) {
-            match(row);
             if (row.getMatched() != null) {
                 lockIds.add(row.getMatched().getId());
             }
@@ -136,6 +133,9 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
             employeeMapper.selectOneForUpdate(PersonnelEmployeeDO::getId, id);
             profileMapper.selectOneForUpdate(PersonnelEmployeeCnProfileDO::getEmployeeId, id);
         }
+        List<Long> bindingIds = resolutions.values().stream().filter(r -> r.getAction() == BIND_EMPLOYEE)
+                .map(PersonnelImportCommitReqVO.Resolution::getTargetEmployeeId).distinct().toList();
+        MatchData matches = prefetch(rows, bindingIds);
         Set<Long> writtenIds = new HashSet<>();
         for (ImportRow row : rows) {
             var resolution = resolutions.get(row.getResult().getRowIndex());
@@ -143,7 +143,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 row.setSkip(true);
                 continue;
             }
-            match(row);
+            match(row, matches);
             if ("INVALID".equals(row.getResult().getStatus())) {
                 conflict(response, row, row.getResult().getReason());
                 continue;
@@ -154,7 +154,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 continue;
             }
             if (resolution != null && resolution.getAction() == BIND_EMPLOYEE) {
-                row.setMatched(employeeMapper.selectById(resolution.getTargetEmployeeId()));
+                row.setMatched(matches.employees.get(resolution.getTargetEmployeeId()));
                 if (row.getMatched() == null) {
                     conflict(response, row, IMPORT_CONCURRENT_MODIFICATION.getMsg());
                     continue;
@@ -170,7 +170,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 conflict(response, row, OUT_OF_SCOPE_REASON);
                 continue;
             }
-            PersonnelEmployeeCnProfileDO profile = target == null ? null : getProfile(target.getId());
+            PersonnelEmployeeCnProfileDO profile = target == null ? null : matches.profiles.get(target.getId());
             if (!Objects.equals(old.getEmployeeId(), target == null ? null : target.getId())
                     || !Objects.equals(old.getEmployeeUpdateTime(), target == null ? null : time(target.getUpdateTime()))
                     || !Objects.equals(old.getCnProfileUpdateTime(), profile == null ? null : time(profile.getUpdateTime()))) {
@@ -199,7 +199,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     conflict(response, row, "多行绑定同一员工");
                 }
             }
-            if (naturalMatches(row.getEmployee()).stream().anyMatch(other -> target == null || !other.getId().equals(target.getId()))) {
+            if (naturalMatches(row.getEmployee(), matches).stream().anyMatch(other -> target == null || !other.getId().equals(target.getId()))) {
                 conflict(response, row, "自然键已属于其他员工");
             }
         }
@@ -212,7 +212,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 continue;
             }
             try {
-                write(row);
+                write(row, matches);
             } catch (DataIntegrityViolationException ex) {
                 TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
                 response.setCreated(0);
@@ -298,25 +298,10 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                             throw new IllegalArgumentException("部门名称不唯一");
                         }
                         row.setResolvedDeptId(depts.get(deptName));
-                        match(row);
-                        if ("INVALID".equals(row.getResult().getStatus())) {
-                            return;
-                        }
-                        employee.setDeptId(row.getResolvedDeptId() != null ? row.getResolvedDeptId()
-                                : row.getMatched() != null ? row.getMatched().getDeptId() : defaultDeptId);
-                        if (employee.getDeptId() == null) {
-                            throw new IllegalArgumentException("部门未匹配且未指定默认部门");
-                        }
-                        deptApi.validateDeptList(List.of(employee.getDeptId()));
-                        ValidationUtils.validate(validator, BeanUtils.toBean(employee, PersonnelEmployeeCreateReqVO.class));
                         if (cn) {
                             PersonnelEmployeeCnProfileDO profile = report.adaptProfile(cells);
                             row.setProfile(profile);
                             profile.setPersonnelAttribute(attributes.getOrDefault(profile.getPersonnelAttribute(), profile.getPersonnelAttribute()));
-                            PersonnelCnProfileSaveReqVO vo = BeanUtils.toBean(profile, PersonnelCnProfileSaveReqVO.class);
-                            vo.setEmployeeId(1L);
-                            ValidationUtils.validate(validator, vo);
-                            profileService.validateProfile(profile);
                         }
                     } catch (ServiceException ex) {
                         invalid(row, ex.getMessage());
@@ -344,6 +329,33 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         if (rows.isEmpty()) {
             throw exception(IMPORT_FILE_INVALID);
         }
+        MatchData matches = prefetch(rows, List.of());
+        for (ImportRow row : rows) {
+            match(row, matches);
+            if ("INVALID".equals(row.getResult().getStatus())) {
+                continue;
+            }
+            try {
+                PersonnelEmployeeDO employee = row.getEmployee();
+                employee.setDeptId(row.getResolvedDeptId() != null ? row.getResolvedDeptId()
+                        : row.getMatched() != null ? row.getMatched().getDeptId() : defaultDeptId);
+                if (employee.getDeptId() == null) {
+                    throw new IllegalArgumentException("部门未匹配且未指定默认部门");
+                }
+                deptApi.validateDeptList(List.of(employee.getDeptId()));
+                ValidationUtils.validate(validator, BeanUtils.toBean(employee, PersonnelEmployeeCreateReqVO.class));
+                if (row.getProfile() != null) {
+                    PersonnelCnProfileSaveReqVO vo = BeanUtils.toBean(row.getProfile(), PersonnelCnProfileSaveReqVO.class);
+                    vo.setEmployeeId(1L);
+                    ValidationUtils.validate(validator, vo);
+                    profileService.validateProfile(row.getProfile());
+                }
+            } catch (ServiceException | IllegalArgumentException ex) {
+                invalid(row, ex.getMessage());
+            } catch (RuntimeException ex) {
+                invalid(row, "字段、日期或部门无效");
+            }
+        }
         Map<String, ImportRow> seen = new HashMap<>();
         for (ImportRow row : rows) {
             if (row.getEmployee() == null) {
@@ -363,7 +375,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         return rows;
     }
 
-    private void match(ImportRow row) {
+    private void match(ImportRow row, MatchData data) {
         if ("INVALID".equals(row.getResult().getStatus())) {
             return;
         }
@@ -373,7 +385,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         result.setEmployeeUpdateTime(null);
         result.setCnProfileUpdateTime(null);
         result.getCandidates().clear();
-        List<PersonnelEmployeeDO> matches = naturalMatches(row.getEmployee());
+        List<PersonnelEmployeeDO> matches = naturalMatches(row.getEmployee(), data);
         for (String field : KEY_FIELDS) {
             Object key = ReflectUtil.getFieldValue(row.getEmployee(), field);
             if (key == null) {
@@ -388,7 +400,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     row.setMatched(employee);
                     result.setEmployeeId(employee.getId());
                     result.setEmployeeUpdateTime(time(employee.getUpdateTime()));
-                    PersonnelEmployeeCnProfileDO profile = getProfile(employee.getId());
+                    PersonnelEmployeeCnProfileDO profile = data.profiles.get(employee.getId());
                     result.setCnProfileUpdateTime(profile == null ? null : time(profile.getUpdateTime()));
                     result.setStatus(identityDiffers(row.getEmployee(), employee) ? "IDENTITY_LOCKED_SKIP" : "UPDATE");
                     result.setReason("IDENTITY_LOCKED_SKIP".equals(result.getStatus()) ? IMPORT_IDENTITY_LOCKED.getMsg() : null);
@@ -398,10 +410,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         }
         PersonnelEmployeeDO incoming = row.getEmployee();
         String name = StrUtil.blankToDefault(incoming.getChineseName(), incoming.getEnglishName());
-        List<PersonnelEmployeeDO> candidates = employeeMapper.selectList(new LambdaQueryWrapperX<PersonnelEmployeeDO>()
-                .apply("LOWER(TRIM(company)) = {0}", lower(incoming.getCompany()))
-                .and(q -> q.apply("LOWER(TRIM(chinese_name)) = {0}", lower(name))
-                        .or().apply("LOWER(TRIM(english_name)) = {0}", lower(name))));
+        List<PersonnelEmployeeDO> candidates = data.candidates.getOrDefault(new NameCompany(lower(name), lower(incoming.getCompany())), List.of());
         for (PersonnelEmployeeDO employee : candidates) {
             if (!canAccessDepartment(employee)) {
                 continue;
@@ -411,7 +420,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
             String candidateName = StrUtil.blankToDefault(employee.getChineseName(), employee.getEnglishName());
             candidate.setSummary(StrUtil.sub(candidateName, 0, 1) + "***");
             candidate.setEmployeeUpdateTime(time(employee.getUpdateTime()));
-            PersonnelEmployeeCnProfileDO profile = getProfile(employee.getId());
+            PersonnelEmployeeCnProfileDO profile = data.profiles.get(employee.getId());
             candidate.setCnProfileUpdateTime(profile == null ? null : time(profile.getUpdateTime()));
             result.getCandidates().add(candidate);
         }
@@ -448,7 +457,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         }
     }
 
-    private void write(ImportRow row) {
+    private void write(ImportRow row, MatchData data) {
         PersonnelEmployeeDO employee = row.getEmployee();
         PersonnelEmployeeDO target = row.getMatched();
         if (target == null) {
@@ -476,7 +485,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         if (row.getProfile() != null) {
             PersonnelEmployeeCnProfileDO profile = row.getProfile();
             profile.setEmployeeId(employee.getId());
-            PersonnelEmployeeCnProfileDO old = getProfile(employee.getId());
+            PersonnelEmployeeCnProfileDO old = data.profiles.get(employee.getId());
             if (old == null) {
                 profileMapper.insert(profile);
             } else {
@@ -490,7 +499,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 profileMapper.update(profile, wrapper);
             }
         } else if (target != null && employee.getLivingCamp() != null && "Chinese".equals(employee.getNationality())) {
-            PersonnelEmployeeCnProfileDO profile = getProfile(target.getId());
+            PersonnelEmployeeCnProfileDO profile = data.profiles.get(target.getId());
             if (profile != null && Boolean.TRUE.equals(profile.getIsInProjectCountry())) {
                 PersonnelEmployeeCnProfileDO update = new PersonnelEmployeeCnProfileDO();
                 update.setId(profile.getId());
@@ -500,13 +509,71 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         }
     }
 
-    private List<PersonnelEmployeeDO> naturalMatches(PersonnelEmployeeDO employee) {
-        return employeeMapper.selectListByNaturalKeys(key(employee.getEmployeeNo()), key(employee.getChinaIdNo()),
-                key(employee.getPassportNo()), key(employee.getLocalIdNo()));
+    private MatchData prefetch(List<ImportRow> rows, List<Long> bindingIds) {
+        MatchData data = new MatchData();
+        for (List<ImportRow> chunk : CollUtil.split(rows, 200)) {
+            List<PersonnelEmployeeDO> incoming = chunk.stream()
+                    .filter(row -> !"INVALID".equals(row.getResult().getStatus()))
+                    .map(ImportRow::getEmployee).toList();
+            employeeMapper.selectListByNaturalKeys(keys(incoming, "employeeNo"), keys(incoming, "chinaIdNo"),
+                    keys(incoming, "passportNo"), keys(incoming, "localIdNo"))
+                    .forEach(employee -> data.employees.put(employee.getId(), employee));
+            Set<NameCompany> names = new LinkedHashSet<>();
+            for (PersonnelEmployeeDO employee : incoming) {
+                String name = lower(StrUtil.blankToDefault(employee.getChineseName(), employee.getEnglishName()));
+                String company = lower(employee.getCompany());
+                if (name != null && company != null) {
+                    names.add(new NameCompany(name, company));
+                }
+            }
+            if (!names.isEmpty()) {
+                LambdaQueryWrapperX<PersonnelEmployeeDO> query = new LambdaQueryWrapperX<>();
+                names.forEach(pair -> query.or(q -> q.apply("LOWER(TRIM(company)) = {0}", pair.company())
+                        .and(n -> n.apply("LOWER(TRIM(chinese_name)) = {0}", pair.name())
+                                .or().apply("LOWER(TRIM(english_name)) = {0}", pair.name()))));
+                employeeMapper.selectList(query).forEach(employee -> data.employees.put(employee.getId(), employee));
+            }
+        }
+        for (List<Long> ids : CollUtil.split(bindingIds, 200)) {
+            employeeMapper.selectList(PersonnelEmployeeDO::getId, ids)
+                    .forEach(employee -> data.employees.put(employee.getId(), employee));
+        }
+        for (PersonnelEmployeeDO employee : data.employees.values()) {
+            for (String field : KEY_FIELDS) {
+                Object key = ReflectUtil.getFieldValue(employee, field);
+                if (key != null) {
+                    data.naturalKeys.put(field + ":" + key, employee);
+                }
+            }
+            String company = lower(employee.getCompany());
+            String chineseName = lower(employee.getChineseName());
+            String englishName = lower(employee.getEnglishName());
+            if (company != null) {
+                if (chineseName != null) {
+                    data.candidates.computeIfAbsent(new NameCompany(chineseName, company), k -> new ArrayList<>()).add(employee);
+                }
+                if (englishName != null && !Objects.equals(englishName, chineseName)) {
+                    data.candidates.computeIfAbsent(new NameCompany(englishName, company), k -> new ArrayList<>()).add(employee);
+                }
+            }
+        }
+        for (List<Long> ids : CollUtil.split(new ArrayList<>(data.employees.keySet()), 200)) {
+            profileMapper.selectList(PersonnelEmployeeCnProfileDO::getEmployeeId, ids)
+                    .forEach(profile -> data.profiles.put(profile.getEmployeeId(), profile));
+        }
+        return data;
     }
 
-    private List<String> key(String value) {
-        return value == null ? List.of() : List.of(value);
+    private List<String> keys(List<PersonnelEmployeeDO> employees, String field) {
+        return employees.stream().map(employee -> (String) ReflectUtil.getFieldValue(employee, field))
+                .filter(Objects::nonNull).distinct().toList();
+    }
+
+    private List<PersonnelEmployeeDO> naturalMatches(PersonnelEmployeeDO employee, MatchData data) {
+        return KEY_FIELDS.stream().map(field -> {
+            Object key = ReflectUtil.getFieldValue(employee, field);
+            return key == null ? null : data.naturalKeys.get(field + ":" + key);
+        }).filter(Objects::nonNull).distinct().toList();
     }
 
     private boolean identityDiffers(PersonnelEmployeeDO incoming, PersonnelEmployeeDO old) {
@@ -516,10 +583,6 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
             return before != null && after != null && !before.equals(after)
                     && !("sex".equals(field) && (Integer.valueOf(0).equals(before) || Integer.valueOf(0).equals(after)));
         });
-    }
-
-    private PersonnelEmployeeCnProfileDO getProfile(Long employeeId) {
-        return profileMapper.selectOne(PersonnelEmployeeCnProfileDO::getEmployeeId, employeeId);
     }
 
     private String time(LocalDateTime value) {
@@ -547,6 +610,16 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         conflict.setRowIndex(row.getResult().getRowIndex());
         conflict.setReason(reason);
         response.getConflicts().add(conflict);
+    }
+
+    private record NameCompany(String name, String company) {
+    }
+
+    private static class MatchData {
+        private final Map<Long, PersonnelEmployeeDO> employees = new LinkedHashMap<>();
+        private final Map<String, PersonnelEmployeeDO> naturalKeys = new HashMap<>();
+        private final Map<NameCompany, List<PersonnelEmployeeDO>> candidates = new HashMap<>();
+        private final Map<Long, PersonnelEmployeeCnProfileDO> profiles = new HashMap<>();
     }
 
     @Data
