@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.personnel.service.excel.adapter;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
 import cn.iocoder.yudao.module.personnel.util.PersonnelCodeNormalizeUtils;
+import com.google.common.base.Ascii;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -11,7 +12,8 @@ import java.util.Map;
 public class RosterGeneralExcelAdapter {
 
     public boolean isHeader(Map<Integer, String> row) {
-        return row.containsValue("Nationality") && row.containsValue("English Name");
+        var headers = row.values().stream().map(RosterGeneralExcelAdapter::normalizeHeader).toList();
+        return headers.contains(normalizeHeader("Nationality")) && headers.contains(normalizeHeader("English Name"));
     }
 
     public PersonnelEmployeeDO adapt(Map<String, String> row) {
@@ -50,12 +52,21 @@ public class RosterGeneralExcelAdapter {
 
     public static String value(Map<String, String> row, String... headers) {
         for (String header : headers) {
-            String value = StrUtil.trimToNull(row.get(header));
-            if (value != null) {
-                return value;
+            String normalized = normalizeHeader(header);
+            for (var cell : row.entrySet()) {
+                if (normalized.equals(normalizeHeader(cell.getKey()))) {
+                    String value = StrUtil.trimToNull(cell.getValue());
+                    if (value != null) {
+                        return value;
+                    }
+                }
             }
         }
         return null;
+    }
+
+    public static String normalizeHeader(String header) {
+        return header == null ? "" : Ascii.toLowerCase(header.replaceAll("[\\s\\p{Z}]+", " ").trim());
     }
 
     public static LocalDate date(String value) {

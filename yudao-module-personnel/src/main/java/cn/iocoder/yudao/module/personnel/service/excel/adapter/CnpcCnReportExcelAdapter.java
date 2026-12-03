@@ -18,7 +18,8 @@ public class CnpcCnReportExcelAdapter {
     public static final String CAMP = "*所在营地\n（如果人员在项目所在国家，必须填写所在营地，并与营地信息中营地名称保持一致）";
 
     public boolean isHeader(Map<Integer, String> row) {
-        return row.containsValue(ATTRIBUTE) && row.containsValue("*身份证号码");
+        var headers = row.values().stream().map(RosterGeneralExcelAdapter::normalizeHeader).toList();
+        return headers.contains(normalizeHeader(ATTRIBUTE)) && headers.contains(normalizeHeader("*身份证号码"));
     }
 
     public PersonnelEmployeeDO adaptEmployee(Map<String, String> row) {
