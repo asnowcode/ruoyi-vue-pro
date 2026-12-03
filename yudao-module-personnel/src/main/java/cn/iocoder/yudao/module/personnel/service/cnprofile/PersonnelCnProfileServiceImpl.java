@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmploy
 import cn.iocoder.yudao.module.personnel.dal.mysql.cnprofile.PersonnelEmployeeCnProfileMapper;
 import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMapper;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
+import cn.iocoder.yudao.module.personnel.util.PersonnelSensitiveFieldUtils;
 import cn.iocoder.yudao.module.system.api.dict.DictDataApi;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.mzt.logapi.starter.annotation.LogRecord;
@@ -76,6 +77,8 @@ public class PersonnelCnProfileServiceImpl implements PersonnelCnProfileService 
         if (old == null) {
             profileMapper.insert(profile);
         } else {
+            profile.setDomesticPhone(PersonnelSensitiveFieldUtils.keepStoredIfMasked(
+                    profile.getDomesticPhone(), old.getDomesticPhone()));
             profile.setId(old.getId());
             profileMapper.update(profile, new LambdaUpdateWrapper<PersonnelEmployeeCnProfileDO>()
                     .eq(PersonnelEmployeeCnProfileDO::getId, old.getId())
