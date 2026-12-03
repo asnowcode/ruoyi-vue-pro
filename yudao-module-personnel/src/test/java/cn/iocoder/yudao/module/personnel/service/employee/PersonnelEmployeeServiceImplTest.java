@@ -229,6 +229,32 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.updateEmployee(req));
     }
 
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", " "})
+    void hrUpdateRejectsMissingNationalityAtValidationBoundary(String nationality) {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        PersonnelEmployeeUpdateReqVO req = updateRequest(employee);
+        req.setNationality(nationality);
+
+        ConstraintViolationException error = assertThrows(ConstraintViolationException.class, () -> service.updateEmployee(req));
+
+        assertTrue(error.getConstraintViolations().stream().anyMatch(v -> v.getPropertyPath().toString().endsWith("nationality")));
+        assertEquals("Chinese", service.getEmployee(employee.getId()).getNationality());
+    }
+
+    @Test
+    void hrUpdateRejectsInvalidEmailAtValidationBoundary() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        PersonnelEmployeeUpdateReqVO req = updateRequest(employee);
+        req.setEmail("invalid-email");
+
+        ConstraintViolationException error = assertThrows(ConstraintViolationException.class, () -> service.updateEmployee(req));
+
+        assertTrue(error.getConstraintViolations().stream().anyMatch(v -> v.getPropertyPath().toString().endsWith("email")));
+        assertNull(service.getEmployee(employee.getId()).getEmail());
+    }
+
     @Test
     void fieldContractsPhysicallyExcludeOtherTiersAndLifecycle() throws Exception {
         Set<String> hrFields = java.util.Arrays.stream(PersonnelEmployeeUpdateReqVO.class.getDeclaredFields())
