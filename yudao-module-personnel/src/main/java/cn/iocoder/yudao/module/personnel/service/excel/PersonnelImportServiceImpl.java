@@ -4,12 +4,15 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ReflectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.common.util.validation.ValidationUtils;
 import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.personnel.controller.admin.cnprofile.vo.PersonnelCnProfileSaveReqVO;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.*;
@@ -63,6 +66,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     @Resource private PersonnelEmployeeMapper employeeMapper;
     @Resource private PersonnelEmployeeCnProfileMapper profileMapper;
     @Resource private PersonnelAccessGuard accessGuard;
+    @Resource private PermissionCommonApi permissionApi;
     @Resource private PersonnelCnProfileService profileService;
     @Resource private DeptService deptService;
     @Resource private DeptApi deptApi;
@@ -78,7 +82,9 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     }
 
     private PersonnelImportPreviewRespVO preview(MultipartFile file, String templateType, Long defaultDeptId) throws IOException {
-        List<ImportRow> rows = parse(file, templateType, defaultDeptId);
+        DeptDataPermissionRespDTO scope = permissionApi.getDeptDataPermission(SecurityFrameworkUtils.getLoginUserId());
+        Map<Long, RuntimeException> departmentValidations = new HashMap<>();
+        List<ImportRow> rows = parse(file, templateType, defaultDeptId, scope, departmentValidations);
         PersonnelImportPreviewRespVO response = new PersonnelImportPreviewRespVO();
         response.setFileSha256(digest(file));
         rows.forEach(row -> response.getRows().add(row.getResult()));
@@ -95,7 +101,9 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
 
     private PersonnelImportCommitRespVO commit(MultipartFile file, String templateType, Long defaultDeptId,
                                               PersonnelImportCommitReqVO payload) throws IOException {
-        List<ImportRow> rows = parse(file, templateType, defaultDeptId);
+        DeptDataPermissionRespDTO scope = permissionApi.getDeptDataPermission(SecurityFrameworkUtils.getLoginUserId());
+        Map<Long, RuntimeException> departmentValidations = new HashMap<>();
+        List<ImportRow> rows = parse(file, templateType, defaultDeptId, scope, departmentValidations);
         PersonnelImportCommitRespVO response = new PersonnelImportCommitRespVO();
         if (!digest(file).equals(payload.getFileSha256())) {
             rows.forEach(row -> conflict(response, row, "文件与预检不一致"));
@@ -139,7 +147,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 row.setSkip(true);
                 continue;
             }
-            match(row, matches);
+            match(row, matches, scope);
             if ("INVALID".equals(row.getResult().getStatus())) {
                 conflict(response, row, row.getResult().getReason());
                 continue;
@@ -162,7 +170,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 continue;
             }
             PersonnelEmployeeDO target = row.getMatched();
-            if (target != null && !canAccessDepartment(target)) {
+            if (target != null && !canAccessDepartment(target, scope)) {
                 conflict(response, row, OUT_OF_SCOPE_REASON);
                 continue;
             }
@@ -187,10 +195,10 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 conflict(response, row, "部门未匹配且未指定默认部门");
                 continue;
             }
-            deptApi.validateDeptList(List.of(row.getEmployee().getDeptId()));
-            accessGuard.assertDepartmentScope(row.getEmployee().getDeptId());
+            validateDepartment(row.getEmployee().getDeptId(), departmentValidations);
+            accessGuard.assertDepartmentScope(row.getEmployee().getDeptId(), scope);
             if (target != null) {
-                accessGuard.assertDepartmentScope(target.getDeptId());
+                accessGuard.assertDepartmentScope(target.getDeptId(), scope);
                 if (!writtenIds.add(target.getId())) {
                     conflict(response, row, "多行绑定同一员工");
                 }
@@ -227,7 +235,8 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         return response;
     }
 
-    private List<ImportRow> parse(MultipartFile file, String templateType, Long defaultDeptId) throws IOException {
+    private List<ImportRow> parse(MultipartFile file, String templateType, Long defaultDeptId,
+                                  DeptDataPermissionRespDTO scope, Map<Long, RuntimeException> departmentValidations) throws IOException {
         if (file == null || file.isEmpty() || templateType == null
                 || !Set.of("ROSTER_GENERAL", "CNPC_CN_REPORT").contains(templateType)) {
             throw exception(IMPORT_FILE_INVALID);
@@ -322,7 +331,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         }
         MatchData matches = prefetch(rows, List.of());
         for (ImportRow row : rows) {
-            match(row, matches);
+            match(row, matches, scope);
             if ("INVALID".equals(row.getResult().getStatus())) {
                 continue;
             }
@@ -333,7 +342,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 if (employee.getDeptId() == null) {
                     throw new IllegalArgumentException("部门未匹配且未指定默认部门");
                 }
-                deptApi.validateDeptList(List.of(employee.getDeptId()));
+                validateDepartment(employee.getDeptId(), departmentValidations);
                 ValidationUtils.validate(validator, BeanUtils.toBean(employee, PersonnelEmployeeCreateReqVO.class));
                 if (row.getProfile() != null) {
                     PersonnelCnProfileSaveReqVO vo = BeanUtils.toBean(row.getProfile(), PersonnelCnProfileSaveReqVO.class);
@@ -367,7 +376,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         return rows;
     }
 
-    private void match(ImportRow row, MatchData data) {
+    private void match(ImportRow row, MatchData data, DeptDataPermissionRespDTO scope) {
         if ("INVALID".equals(row.getResult().getStatus())) {
             return;
         }
@@ -385,7 +394,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
             }
             for (PersonnelEmployeeDO employee : matches) {
                 if (key.equals(ReflectUtil.getFieldValue(employee, field))) {
-                    if (!canAccessDepartment(employee)) {
+                    if (!canAccessDepartment(employee, scope)) {
                         invalid(row, OUT_OF_SCOPE_REASON);
                         return;
                     }
@@ -404,7 +413,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         String name = StrUtil.blankToDefault(incoming.getChineseName(), incoming.getEnglishName());
         List<PersonnelEmployeeDO> candidates = data.candidates.getOrDefault(new NameCompany(lower(name), lower(incoming.getCompany())), List.of());
         for (PersonnelEmployeeDO employee : candidates) {
-            if (!canAccessDepartment(employee)) {
+            if (!canAccessDepartment(employee, scope)) {
                 continue;
             }
             var candidate = new PersonnelImportPreviewRespVO.Candidate();
@@ -438,9 +447,24 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         throw new IllegalArgumentException("身份证校验码无效，单元格可能被设置为数字格式，请设为文本并核对原始身份证号码");
     }
 
-    private boolean canAccessDepartment(PersonnelEmployeeDO employee) {
+    private void validateDepartment(Long deptId, Map<Long, RuntimeException> validations) {
+        if (!validations.containsKey(deptId)) {
+            RuntimeException failure = null;
+            try {
+                deptApi.validateDeptList(List.of(deptId));
+            } catch (RuntimeException ex) {
+                failure = ex;
+            }
+            validations.put(deptId, failure);
+        }
+        if (validations.get(deptId) != null) {
+            throw validations.get(deptId);
+        }
+    }
+
+    private boolean canAccessDepartment(PersonnelEmployeeDO employee, DeptDataPermissionRespDTO scope) {
         try {
-            accessGuard.assertDepartmentScope(employee.getDeptId());
+            accessGuard.assertDepartmentScope(employee.getDeptId(), scope);
             return true;
         } catch (ServiceException ex) {
             if (!EMPLOYEE_WRITE_ACCESS_DENIED.getCode().equals(ex.getCode())) {

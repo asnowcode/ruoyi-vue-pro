@@ -552,6 +552,56 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void departmentValidationRetainsEachRowErrorAndRefreshesBetweenRequests() throws Exception {
+        List<String> headers = new ArrayList<>(ROSTER_1);
+        headers.add("Department");
+        DeptDO disabled = new DeptDO();
+        disabled.setId(99L);
+        disabled.setName("Disabled");
+        DeptDO enabled = new DeptDO();
+        enabled.setId(12L);
+        enabled.setName("Production");
+        when(deptService.getDeptList(any(cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO.class)))
+                .thenReturn(List.of(enabled, disabled));
+        var first = roster("Alice", "P1");
+        first.put("Department", "Disabled");
+        var second = roster("Bob", "P2");
+        second.put("Department", "Disabled");
+        var file = file(headers, 1, List.of(first, second, roster("Carol", "P3")));
+        doThrow(new ServiceException(123, "department disabled")).when(deptApi).validateDeptList(List.of(99L));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        assertEquals(List.of("INVALID", "INVALID", "CREATE"),
+                preview.getRows().stream().map(PersonnelImportPreviewRespVO.Row::getStatus).toList());
+        assertEquals("department disabled", preview.getRows().get(0).getReason());
+        assertEquals("department disabled", preview.getRows().get(1).getReason());
+        verify(deptApi, times(1)).validateDeptList(List.of(99L));
+        verify(deptApi, times(1)).validateDeptList(List.of(12L));
+        clearInvocations(deptApi);
+        var result = service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview));
+        assertFalse(result.isSuccess());
+        assertEquals(2, result.getConflicts().size());
+        assertEquals(0L, employeeMapper.selectCount());
+        verify(deptApi, times(1)).validateDeptList(List.of(99L));
+        verify(deptApi, times(1)).validateDeptList(List.of(12L));
+        doNothing().when(deptApi).validateDeptList(List.of(99L));
+        assertTrue(service.previewImport(file, "ROSTER_GENERAL", 12L).getRows().stream()
+                .allMatch(row -> "CREATE".equals(row.getStatus())));
+    }
+
+    @Test
+    void nullDepartmentScopeHidesMatchesAndDeniesCommit() throws Exception {
+        employee("Alice", "P1", "E1");
+        var file = file(ROSTER_1, 1, List.of(roster("Alice", "P1")));
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(null);
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        var row = preview.getRows().getFirst();
+        assertEquals("INVALID", row.getStatus());
+        assertNull(row.getEmployeeId());
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(),
+                () -> service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)));
+    }
+
+    @Test
     void previewHidesOutOfScopeMatchesButKeepsTenantAndCommitRequiresHrOrAll() throws Exception {
         var employee = employee("Alice", "P1", "E1");
         var file = file(ROSTER_1, 1, List.of(roster("Alice", "P1")));
