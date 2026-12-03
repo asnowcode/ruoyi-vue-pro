@@ -341,8 +341,23 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertNull(service.getEmployee(employee.getId()).getUserId());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"super_admin", "tenant_admin", "crm_admin"})
+    void departmentScopedProvisionRejectsBuiltInAdminRoles(String roleCode) {
+        scope(Set.of(12L), false);
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        when(roleApi.getRole(21L)).thenReturn(new RoleRespDTO().setId(21L).setCode(roleCode).setStatus(0));
+        when(adminUserApi.createUserForEmployee(any())).thenReturn(101L);
+
+        assertCode(EMPLOYEE_ACCOUNT_ROLE_INVALID.getCode(),
+                () -> service.provisionSystemAccount(provisionRequest(employee.getId())));
+        verify(adminUserApi, never()).createUserForEmployee(any());
+        assertNull(service.getEmployee(employee.getId()).getUserId());
+    }
+
     @Test
     void provisionUsesEmployeeDefaultsAndRejectsAlreadyBoundAccount() {
+        scope(Set.of(12L), false);
         PersonnelEmployeeDO employee = insertEmployee(12L);
         employee.setChineseName("A".repeat(40));
         employee.setEmail("test@example.com");
