@@ -229,7 +229,7 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
                 log.warn("[scanAndNotifyExpiringPermits][permitId={} transaction failed]", permit.getId(), ex);
             }
         }
-        return new ExpiryAlertResult(refreshed, sentOk, failed, alerts, hrIds.isEmpty());
+        return new ExpiryAlertResult(refreshed, sentOk, failed, alerts, hrScopes.isEmpty());
     }
 
     private ExpiryAlertResult notifyExpiringPermit(Long permitId,
