@@ -446,6 +446,134 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         assertEquals(1L, employeeMapper.selectCount());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void updateAndBindPreserveDepartmentWhenFileHasNoMatchingDepartment(boolean bindRow) throws Exception {
+        var employee = employee("Alice", "OLD", "E1");
+        employee.setCompany("Company");
+        employee.setUserId(92L);
+        employeeMapper.updateById(employee);
+        var data = roster("Alice", bindRow ? "NEW" : "OLD");
+        List<String> headers = new ArrayList<>(ROSTER_1);
+        if (bindRow) {
+            headers.add("Department");
+            data.put("Department", "Unknown");
+        }
+        var file = file(headers, 1, List.of(data));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 13L);
+        var payload = payload(preview);
+        if (bindRow) {
+            bind(payload, preview.getRows().getFirst());
+        }
+        assertTrue(service.commitImport(file, "ROSTER_GENERAL", 13L, payload).isSuccess());
+        assertEquals(12L, employeeMapper.selectById(employee.getId()).getDeptId());
+        verifyNoInteractions(adminUserApi);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void updateAndBindSyncExplicitDepartmentChangesToBoundAccount(boolean bindRow) throws Exception {
+        var employee = employee("Alice", "OLD", "E1");
+        employee.setCompany("Company");
+        employee.setUserId(92L);
+        employeeMapper.updateById(employee);
+        DeptDO dept = new DeptDO();
+        dept.setId(13L);
+        dept.setName("New department");
+        when(deptService.getDeptList(any(cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO.class)))
+                .thenReturn(List.of(dept));
+        List<String> headers = new ArrayList<>(ROSTER_1);
+        headers.add("Department");
+        var data = roster("Alice", bindRow ? "NEW" : "OLD");
+        data.put("Department", "New department");
+        var file = file(headers, 1, List.of(data));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        var payload = payload(preview);
+        if (bindRow) {
+            bind(payload, preview.getRows().getFirst());
+        }
+        assertTrue(service.commitImport(file, "ROSTER_GENERAL", 12L, payload).isSuccess());
+        assertEquals(13L, employeeMapper.selectById(employee.getId()).getDeptId());
+        verify(adminUserApi).syncUserDeptAndSex(argThat(dto -> dto.getUserId().equals(92L)
+                && dto.getDeptId().equals(13L) && dto.getSex() == null));
+    }
+
+    @Test
+    void existingCnEmployeeCanBeEnrichedWithoutResolvedOrDefaultDepartment() throws Exception {
+        var original = file(CN, 6, List.of(cn("张三", "CN1")));
+        assertTrue(commit(original, "CNPC_CN_REPORT").isSuccess());
+        var employee = employeeMapper.selectList().getFirst();
+        var data = cn("张三", "CN1");
+        data.put("*部门名称", "RenamedDept");
+        data.put("备注", "enriched");
+        var file = file(CN, 6, List.of(data));
+        var preview = service.previewImport(file, "CNPC_CN_REPORT", null);
+        assertEquals("UPDATE", preview.getRows().getFirst().getStatus());
+        assertTrue(service.commitImport(file, "CNPC_CN_REPORT", null, payload(preview)).isSuccess());
+        assertEquals(12L, employeeMapper.selectById(employee.getId()).getDeptId());
+        assertEquals("enriched", profileMapper.selectList().getFirst().getRemarks());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void cnImportEnrichesUnknownSexFromRosterAndSyncsBoundAccount(boolean bindRow) throws Exception {
+        var roster = roster("Alice", "OLD");
+        roster.put("Chinese Name", "张三");
+        roster.put("Nationality", "Chinese");
+        roster.remove("Company");
+        assertTrue(commit(file(ROSTER_1, 1, List.of(roster)), "ROSTER_GENERAL").isSuccess());
+        var employee = employeeMapper.selectList().getFirst();
+        assertEquals(0, employee.getSex());
+        employee.setUserId(92L);
+        employeeMapper.updateById(employee);
+        var data = cn("张三", bindRow ? "NEW" : "OLD");
+        data.put("出生年月", "1990-01");
+        var file = file(CN, 6, List.of(data));
+        var preview = service.previewImport(file, "CNPC_CN_REPORT", 12L);
+        assertEquals(bindRow ? "CREATE" : "UPDATE", preview.getRows().getFirst().getStatus());
+        var payload = payload(preview);
+        if (bindRow) {
+            var target = employeeMapper.selectById(employee.getId());
+            payload.getExpectedRows().getFirst().setEmployeeId(target.getId());
+            payload.getExpectedRows().getFirst().setEmployeeUpdateTime(target.getUpdateTime().toString());
+            var resolution = new PersonnelImportCommitReqVO.Resolution();
+            resolution.setRowIndex(preview.getRows().getFirst().getRowIndex());
+            resolution.setAction(BIND_EMPLOYEE);
+            resolution.setTargetEmployeeId(target.getId());
+            payload.getResolutions().add(resolution);
+        }
+        var result = service.commitImport(file, "CNPC_CN_REPORT", 12L, payload);
+        assertTrue(result.isSuccess());
+        assertEquals(0, result.getSkipped());
+        var after = employeeMapper.selectById(employee.getId());
+        assertEquals(1, after.getSex());
+        assertEquals(LocalDate.of(1990, 1, 1), after.getBirthDate());
+        assertEquals(1L, profileMapper.selectCount());
+        verify(adminUserApi).syncUserDeptAndSex(argThat(dto -> dto.getUserId().equals(92L)
+                && dto.getSex().equals(1)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"truncated", "text", "empty", "noRows", "template", "null"})
+    void invalidFilesUseDedicatedErrorInPreviewAndCommit(String kind) throws Exception {
+        var valid = file(ROSTER_1, 1, List.of(roster("Alice", "P1")));
+        MockMultipartFile file = switch (kind) {
+            case "truncated" -> new MockMultipartFile("file", "broken.xlsx", "application/octet-stream",
+                    Arrays.copyOf(valid.getBytes(), valid.getBytes().length / 2));
+            case "text" -> new MockMultipartFile("file", "bad.xlsx", "application/octet-stream", new byte[]{1, 2, 3});
+            case "empty" -> new MockMultipartFile("file", new byte[0]);
+            case "noRows" -> file(ROSTER_1, 1, List.of());
+            case "null" -> null;
+            default -> valid;
+        };
+        String template = "template".equals(kind) ? "UNKNOWN" : "ROSTER_GENERAL";
+        var payload = payload(service.previewImport(valid, "ROSTER_GENERAL", 12L));
+        assertAll(
+                () -> assertCode(1_055_115_006, () -> service.previewImport(file, template, 12L)),
+                () -> assertCode(1_055_115_006, () -> service.commitImport(file, template, 12L, payload)));
+        assertEquals(0L, employeeMapper.selectCount());
+    }
+
     private PersonnelImportCommitRespVO commit(MockMultipartFile file, String type) throws Exception {
         return service.commitImport(file, type, 12L, payload(service.previewImport(file, type, 12L)));
     }
