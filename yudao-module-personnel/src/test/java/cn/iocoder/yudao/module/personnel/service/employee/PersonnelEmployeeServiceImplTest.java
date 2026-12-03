@@ -306,6 +306,38 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals("Camp A", profileMapper.selectById(profile.getId()).getReportedCampName());
     }
 
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", " "})
+    void hrClearingCampRollsBackWhenProfileIsInCountry(String camp) {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        PersonnelEmployeeCnProfileDO profile = insertProfile(employee.getId());
+        PersonnelEmployeeUpdateReqVO update = updateRequest(employee);
+        update.setLivingCamp(camp);
+        update.setRemarks("must roll back");
+
+        assertCode(CN_PROFILE_REPORTED_CAMP_REQUIRED.getCode(), () -> service.updateEmployee(update));
+        assertEquals("Camp A", service.getEmployee(employee.getId()).getLivingCamp());
+        assertNull(service.getEmployee(employee.getId()).getRemarks());
+        assertEquals("Camp A", profileMapper.selectById(profile.getId()).getReportedCampName());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", " "})
+    void hrClearingCampClearsVacationProfileReportedCamp(String camp) {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        PersonnelEmployeeCnProfileDO profile = insertProfile(employee.getId());
+        profile.setIsInProjectCountry(false);
+        profileMapper.updateById(profile);
+        PersonnelEmployeeUpdateReqVO update = updateRequest(employee);
+        update.setLivingCamp(camp);
+
+        service.updateEmployee(update);
+
+        assertNull(profileMapper.selectById(profile.getId()).getReportedCampName());
+    }
+
     @Test
     void blankCampRollsBackParentUpdateWhenProfileIsInCountry() {
         PersonnelEmployeeDO employee = insertEmployee(12L);
