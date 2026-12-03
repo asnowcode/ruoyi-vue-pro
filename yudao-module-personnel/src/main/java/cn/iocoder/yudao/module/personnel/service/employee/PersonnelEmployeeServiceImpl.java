@@ -1,5 +1,9 @@
 package cn.iocoder.yudao.module.personnel.service.employee;
 
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Field;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import cn.hutool.core.util.ReflectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -62,7 +66,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     @Transactional(rollbackFor = Exception.class)
     public Long createEmployee(PersonnelEmployeeCreateReqVO reqVO) {
         accessGuard.assertCanCreateEmployee(reqVO.getDeptId(), reqVO.getSiteManagerUserId());
-        validateOrganization(reqVO.getDeptId(), reqVO.getSiteManagerUserId());
+        validateOrganization(reqVO.getDeptId(), null, reqVO.getSiteManagerUserId());
         PersonnelEmployeeDO employee = BeanUtils.toBean(reqVO, PersonnelEmployeeDO.class);
         normalize(employee);
         employee.setEmploymentStatus(EmploymentStatusEnum.ACTIVE.getStatus());
@@ -83,7 +87,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         PersonnelEmployeeDO old = accessGuard.assertCanHrEditEmployee(reqVO.getId());
         accessGuard.assertDepartmentScope(reqVO.getDeptId());
         accessGuard.assertCanAssignSiteManager(old.getSiteManagerUserId(), reqVO.getSiteManagerUserId());
-        validateOrganization(reqVO.getDeptId(), reqVO.getSiteManagerUserId());
+        validateOrganization(reqVO.getDeptId(), old.getSiteManagerUserId(), reqVO.getSiteManagerUserId());
         PersonnelEmployeeDO update = BeanUtils.toBean(reqVO, PersonnelEmployeeDO.class);
         normalize(update);
         if (!Objects.equals(old.getArea(), update.getArea())
@@ -91,13 +95,14 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             update.setPlant(derivePlant(update.getArea()));
         }
         validateNaturalKeys(update);
-        employeeMapper.update(update, new LambdaUpdateWrapper<PersonnelEmployeeDO>()
-                .eq(PersonnelEmployeeDO::getId, update.getId())
-                .set(update.getEmployeeNo() == null, PersonnelEmployeeDO::getEmployeeNo, null)
-                .set(update.getPassportNo() == null, PersonnelEmployeeDO::getPassportNo, null)
-                .set(update.getSiteManagerUserId() == null, PersonnelEmployeeDO::getSiteManagerUserId, null)
-                .set(update.getArea() == null, PersonnelEmployeeDO::getArea, null)
-                .set(update.getPlant() == null, PersonnelEmployeeDO::getPlant, null));
+        // The HR form carries every B-tier column, so a field left empty clears it.
+        UpdateWrapper<PersonnelEmployeeDO> wrapper = new UpdateWrapper<PersonnelEmployeeDO>().eq("id", update.getId());
+        for (Field field : ReflectUtil.getFields(PersonnelEmployeeUpdateReqVO.class)) {
+            if (!Modifier.isStatic(field.getModifiers()) && ReflectUtil.getFieldValue(update, field.getName()) == null) {
+                wrapper.set(StrUtil.toUnderlineCase(field.getName()), null);
+            }
+        }
+        employeeMapper.update(update, wrapper);
         syncCamp(old, update.getLivingCamp());
         if (old.getUserId() != null) {
             syncAccount(old.getUserId(), update.getDeptId(), null);
@@ -325,10 +330,11 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         return value == null ? List.of() : List.of(value);
     }
 
-    private void validateOrganization(Long deptId, Long managerId) {
+    private void validateOrganization(Long deptId, Long oldManagerId, Long managerId) {
         deptApi.validateDeptList(List.of(deptId));
-        if (managerId != null) {
-            adminUserApi.validateUser(managerId);
+        if (managerId != null && !Objects.equals(oldManagerId, managerId)) {
+            // Site managers work across subcontractors, so the system_users dept rule must not hide them.
+            DataPermissionUtils.executeIgnore(() -> adminUserApi.validateUser(managerId));
         }
     }
 
