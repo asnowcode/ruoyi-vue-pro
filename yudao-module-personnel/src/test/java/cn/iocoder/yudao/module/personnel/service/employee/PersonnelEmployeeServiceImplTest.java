@@ -37,6 +37,7 @@ import com.baomidou.mybatisplus.extension.plugins.inner.DataPermissionIntercepto
 import com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerInterceptor;
 import jakarta.annotation.Resource;
 import jakarta.validation.ConstraintViolationException;
+import cn.iocoder.yudao.framework.datapermission.core.aop.DataPermissionContextHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -452,6 +453,52 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals("11010519491231002X", sensitive.get("chinaIdNo").asString());
         assertEquals("AB123456", sensitive.get("passportNo").asString());
         assertTrue(sensitive.get("id").isString());
+    }
+
+    @Test
+    void siteManagerLookupIgnoresSystemUserDataPermission() {
+        doAnswer(invocation -> {
+            assertFalse(DataPermissionContextHolder.get().enable());
+            return null;
+        }).when(adminUserApi).validateUser(500L);
+        PersonnelEmployeeCreateReqVO req = createRequest(12L);
+        req.setSiteManagerUserId(500L);
+
+        service.createEmployee(req);
+
+        verify(adminUserApi).validateUser(500L);
+    }
+
+    @Test
+    void hrUpdateWithUnchangedSiteManagerSkipsManagerLookup() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSiteManagerUserId(500L));
+        PersonnelEmployeeUpdateReqVO update = updateRequest(employeeMapper.selectById(employee.getId()));
+
+        service.updateEmployee(update);
+
+        verify(adminUserApi, never()).validateUser(500L);
+    }
+
+    @Test
+    void hrUpdateClearsOptionalFieldsLeftEmpty() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId())
+                .setCompany("CNPC").setPhoneNo("13800000000").setRemarks("note"));
+        PersonnelEmployeeUpdateReqVO update = updateRequest(employeeMapper.selectById(employee.getId()));
+        update.setCompany(null);
+        update.setPhoneNo(null);
+        update.setRemarks(null);
+        update.setLivingCamp(null);
+
+        service.updateEmployee(update);
+
+        PersonnelEmployeeDO saved = employeeMapper.selectById(employee.getId());
+        assertNull(saved.getCompany());
+        assertNull(saved.getPhoneNo());
+        assertNull(saved.getRemarks());
+        assertNull(saved.getLivingCamp());
+        assertEquals("Test Employee", saved.getEnglishName());
     }
 
     private PersonnelEmployeeCreateReqVO createRequest(Long deptId) {
