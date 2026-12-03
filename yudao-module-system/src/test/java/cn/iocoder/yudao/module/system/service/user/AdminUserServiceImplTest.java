@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.collection.ArrayUtils;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.infra.api.file.FileApi;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.profile.UserProfileUpdatePasswordReqVO;
@@ -33,6 +34,7 @@ import cn.iocoder.yudao.module.system.service.permission.PermissionService;
 import cn.iocoder.yudao.module.system.service.permission.RoleService;
 import cn.iocoder.yudao.module.system.service.tenant.TenantService;
 import jakarta.annotation.Resource;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.stubbing.Answer;
@@ -47,6 +49,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import static cn.hutool.core.util.RandomUtil.randomEle;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.SetUtils.asSet;
 import static cn.iocoder.yudao.framework.common.util.date.LocalDateTimeUtils.buildBetweenTime;
 import static cn.iocoder.yudao.framework.common.util.date.LocalDateTimeUtils.buildTime;
@@ -97,8 +100,66 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
 
     @BeforeEach
     public void before() {
+        TenantContextHolder.setTenantId(1L);
         // mock 初始化密码
         when(configApi.getConfigValueByKey(USER_INIT_PASSWORD_KEY)).thenReturn("yudaoyuanma");
+    }
+
+    @AfterEach
+    public void clearTenant() {
+        TenantContextHolder.clear();
+    }
+
+    @Test
+    public void testUpdateUserDeptAndSex_preservesOtherFieldsAndPosts() {
+        AdminUserDO user = randomAdminUserDO(o -> o.setPostIds(Set.of(1L, 2L)));
+        userMapper.insert(user);
+        userPostMapper.insert(new UserPostDO().setUserId(user.getId()).setPostId(1L));
+        userPostMapper.insert(new UserPostDO().setUserId(user.getId()).setPostId(2L));
+        AdminUserDO before = userMapper.selectById(user.getId());
+
+        userService.updateUserDeptAndSex(user.getId(), 99L, SexEnum.FEMALE.getSex());
+
+        AdminUserDO after = userMapper.selectById(user.getId());
+        assertEquals(99L, after.getDeptId());
+        assertEquals(SexEnum.FEMALE.getSex(), after.getSex());
+        assertPojoEquals(before, after, "deptId", "sex", "updateTime", "updater");
+        assertEquals(Set.of(1L, 2L), CollectionUtils.convertSet(
+                userPostMapper.selectListByUserId(user.getId()), UserPostDO::getPostId));
+        verify(deptService).validateDeptList(Set.of(99L));
+        verifyNoInteractions(postService, passwordEncoder, oauth2TokenService);
+    }
+
+    @Test
+    public void testUpdateUserDeptAndSex_nullFieldsRemainUnchanged() {
+        AdminUserDO user = randomAdminUserDO();
+        userMapper.insert(user);
+
+        userService.updateUserDeptAndSex(user.getId(), null, SexEnum.UNKNOWN.getSex());
+        assertEquals(user.getDeptId(), userMapper.selectById(user.getId()).getDeptId());
+        userService.updateUserDeptAndSex(user.getId(), 99L, null);
+        assertEquals(SexEnum.UNKNOWN.getSex(), userMapper.selectById(user.getId()).getSex());
+        userService.updateUserDeptAndSex(user.getId(), null, null);
+        assertEquals(99L, userMapper.selectById(user.getId()).getDeptId());
+        verify(deptService).validateDeptList(Set.of(99L));
+        verifyNoMoreInteractions(deptService);
+    }
+
+    @Test
+    public void testUpdateUserDeptAndSex_missingUser() {
+        assertServiceException(() -> userService.updateUserDeptAndSex(999L, 99L, 1), USER_NOT_EXISTS);
+        verifyNoInteractions(deptService);
+    }
+
+    @Test
+    public void testUpdateUserDeptAndSex_invalidDept() {
+        AdminUserDO user = randomAdminUserDO();
+        userMapper.insert(user);
+        doThrow(exception(DEPT_NOT_FOUND))
+                .when(deptService).validateDeptList(Set.of(99L));
+
+        assertServiceException(() -> userService.updateUserDeptAndSex(user.getId(), 99L, 1), DEPT_NOT_FOUND);
+        assertPojoEquals(user, userMapper.selectById(user.getId()));
     }
 
     @Test

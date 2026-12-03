@@ -1,0 +1,148 @@
+package cn.iocoder.yudao.module.personnel.dal.mysql.employee;
+
+import cn.iocoder.yudao.framework.mybatis.core.util.MyBatisUtils;
+import cn.iocoder.yudao.framework.tenant.config.TenantProperties;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.tenant.core.db.TenantDatabaseInterceptor;
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.cnprofile.PersonnelEmployeeCnProfileDO;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.visa.PersonnelEmployeeVisaPermitDO;
+import cn.iocoder.yudao.module.personnel.dal.mysql.cnprofile.PersonnelEmployeeCnProfileMapper;
+import cn.iocoder.yudao.module.personnel.dal.mysql.visa.PersonnelEmployeeVisaPermitMapper;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerInterceptor;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Lazy;
+
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Import(PersonnelEmployeeMapperTest.TenantTestConfiguration.class)
+class PersonnelEmployeeMapperTest extends BaseDbUnitTest {
+
+    @Resource
+    private PersonnelEmployeeMapper employeeMapper;
+    @Resource
+    private PersonnelEmployeeCnProfileMapper profileMapper;
+    @Resource
+    private PersonnelEmployeeVisaPermitMapper permitMapper;
+
+    @BeforeEach
+    void setUp() {
+        TenantContextHolder.setTenantId(1L);
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContextHolder.clear();
+    }
+
+    @Test
+    void nativeSnowflakeAndTenantAndCalendarDateRoundTrip() {
+        PersonnelEmployeeDO employee = insertEmployee(12L, "EMP1");
+        assertTrue(employee.getId() > 9_007_199_254_740_991L);
+        PersonnelEmployeeDO saved = employeeMapper.selectById(employee.getId());
+        assertEquals(1L, saved.getTenantId());
+        assertEquals(LocalDate.of(1990, 1, 2), saved.getBirthDate());
+        assertFalse(saved.getDeleted());
+        TenantContextHolder.setTenantId(2L);
+        assertNull(employeeMapper.selectById(employee.getId()));
+    }
+
+    @Test
+    void naturalKeyBatchLookups() {
+        PersonnelEmployeeDO first = insertEmployee(12L, "EMP1");
+        PersonnelEmployeeDO second = insertEmployee(13L, "EMP2");
+        second.setPassportNo("P2");
+        employeeMapper.updateById(second);
+        insertEmployee(99L, "EMP3");
+        assertEquals(2, employeeMapper.selectListByNaturalKeys(List.of(first.getEmployeeNo()),
+                List.of(), List.of("P2"), List.of()).size());
+        assertTrue(employeeMapper.selectListByNaturalKeys(List.of(), null, List.of(), null).isEmpty());
+        TenantContextHolder.setTenantId(2L);
+        assertTrue(employeeMapper.selectListByNaturalKeys(List.of("EMP1"), null, null, null).isEmpty());
+    }
+
+    @Test
+    void cnReportJoinsBaseTablesAndExcludesDeletedAndOtherTenants() {
+        PersonnelEmployeeDO employee = insertEmployee(12L, "EMP1");
+        PersonnelEmployeeCnProfileDO profile = new PersonnelEmployeeCnProfileDO();
+        profile.setEmployeeId(employee.getId());
+        profile.setPersonnelAttribute("EXPERT");
+        profile.setDepartmentName("Production");
+        profile.setCnPosition("Engineer");
+        profile.setDomesticPhone("13800000000");
+        profile.setIsInProjectCountry(false);
+        profileMapper.insert(profile);
+        assertTrue(profile.getId() > 9_007_199_254_740_991L);
+        var rows = employeeMapper.selectCnReport();
+        assertEquals(1, rows.size());
+        assertEquals(employee.getId(), rows.getFirst().getEmployeeId());
+        assertEquals("Test", rows.getFirst().getEnglishName());
+        assertEquals("EXPERT", rows.getFirst().getPersonnelAttribute());
+        assertEquals(employee.getBirthDate(), rows.getFirst().getBirthDate());
+        assertNull(rows.getFirst().getChinaIdNo());
+        assertNull(rows.getFirst().getReportedCampName());
+        TenantContextHolder.setTenantId(2L);
+        assertTrue(employeeMapper.selectCnReport().isEmpty());
+        TenantContextHolder.setTenantId(1L);
+        profileMapper.deleteById(profile.getId());
+        assertTrue(employeeMapper.selectCnReport().isEmpty());
+    }
+
+    @Test
+    void currentPermitLookupKeepsHistorySeparate() {
+        PersonnelEmployeeDO employee = insertEmployee(12L, "EMP1");
+        PersonnelEmployeeVisaPermitDO history = new PersonnelEmployeeVisaPermitDO();
+        history.setEmployeeId(employee.getId());
+        history.setPermitCategory("WORK_PERMIT");
+        history.setIsCurrent(false);
+        permitMapper.insert(history);
+        PersonnelEmployeeVisaPermitDO current = new PersonnelEmployeeVisaPermitDO();
+        current.setEmployeeId(employee.getId());
+        current.setPermitCategory("WORK_PERMIT");
+        current.setIsCurrent(true);
+        current.setExpiryDate(LocalDate.of(2027, 6, 1));
+        permitMapper.insert(current);
+        assertTrue(current.getId() > 9_007_199_254_740_991L);
+        var saved = permitMapper.selectCurrentByEmployeeIdAndCategory(employee.getId(), "WORK_PERMIT");
+        assertEquals(current.getId(), saved.getId());
+        assertEquals(current.getExpiryDate(), saved.getExpiryDate());
+        assertNull(permitMapper.selectCurrentByEmployeeIdAndCategory(employee.getId(), "ENTRY_VISA"));
+    }
+
+    private PersonnelEmployeeDO insertEmployee(Long deptId, String employeeNo) {
+        PersonnelEmployeeDO employee = new PersonnelEmployeeDO();
+        employee.setDeptId(deptId);
+        employee.setEmployeeNo(employeeNo);
+        employee.setEnglishName("Test");
+        employee.setNationality("Chinese");
+        employee.setBirthDate(LocalDate.of(1990, 1, 2));
+        employeeMapper.insert(employee);
+        return employee;
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class TenantTestConfiguration {
+
+        @Bean
+        @Lazy(false)
+        TenantLineInnerInterceptor tenantLineInnerInterceptor(MybatisPlusInterceptor interceptor) {
+            TenantLineInnerInterceptor inner = new TenantLineInnerInterceptor(
+                    new TenantDatabaseInterceptor(new TenantProperties()));
+            MyBatisUtils.addInterceptor(interceptor, inner, 0);
+            return inner;
+        }
+
+    }
+
+}

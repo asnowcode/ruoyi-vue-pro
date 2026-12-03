@@ -64,6 +64,9 @@ public interface RoleService {
      */
     RoleDO getRole(Long id);
 
+    /** 通过角色编码查询当前租户的角色。 */
+    RoleDO getRoleByCode(String code);
+
     /**
      * 获得角色，从缓存中
      *
