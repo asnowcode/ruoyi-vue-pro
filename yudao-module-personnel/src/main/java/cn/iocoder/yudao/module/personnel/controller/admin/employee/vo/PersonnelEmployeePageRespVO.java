@@ -36,7 +36,7 @@ public class PersonnelEmployeePageRespVO {
     private String bloodType;
 
     @Schema(description = "chinaIdNo")
-    @IdCardDesensitize(prefixKeep = 6, suffixKeep = 2)
+    @IdCardDesensitize(prefixKeep = 6, suffixKeep = 0)
     private String chinaIdNo;
 
     @Schema(description = "localIdNo")
