@@ -329,6 +329,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         if (rows.isEmpty()) {
             throw exception(IMPORT_FILE_INVALID);
         }
+        Map<String, RuntimeException> attributeValidations = new HashMap<>();
         MatchData matches = prefetch(rows, List.of());
         for (ImportRow row : rows) {
             match(row, matches, scope);
@@ -349,7 +350,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     // shortcut: placeholder only satisfies @NotNull, use the real ID if preview adds employee-level validation.
                     vo.setEmployeeId(1L);
                     ValidationUtils.validate(validator, vo);
-                    profileService.validateProfile(row.getProfile());
+                    profileService.validateProfile(row.getProfile(), attributeValidations);
                 }
             } catch (ServiceException | IllegalArgumentException ex) {
                 invalid(row, ex.getMessage());

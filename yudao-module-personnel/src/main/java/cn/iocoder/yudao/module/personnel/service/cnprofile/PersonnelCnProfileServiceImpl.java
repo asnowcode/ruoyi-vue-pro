@@ -26,6 +26,7 @@ import java.time.LocalDate;
 import java.time.Period;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -78,7 +79,24 @@ public class PersonnelCnProfileServiceImpl implements PersonnelCnProfileService 
 
     @Override
     public void validateProfile(PersonnelEmployeeCnProfileDO profile) {
-        validateAttribute(profile.getPersonnelAttribute());
+        validateProfile(profile, new HashMap<>());
+    }
+
+    @Override
+    public void validateProfile(PersonnelEmployeeCnProfileDO profile, Map<String, RuntimeException> attributeValidations) {
+        String attribute = profile.getPersonnelAttribute();
+        if (!attributeValidations.containsKey(attribute)) {
+            RuntimeException failure = null;
+            try {
+                validateAttribute(attribute);
+            } catch (RuntimeException ex) {
+                failure = ex;
+            }
+            attributeValidations.put(attribute, failure);
+        }
+        if (attributeValidations.get(attribute) != null) {
+            throw attributeValidations.get(attribute);
+        }
         if (Set.of("NON_CNPC", "CENTRAL_SOE", "PRIVATE_ENTERPRISE").contains(profile.getPersonnelAttribute())
                 && StrUtil.isBlank(profile.getEnterpriseName())) {
             throw exception(CN_PROFILE_ENTERPRISE_NAME_REQUIRED);
