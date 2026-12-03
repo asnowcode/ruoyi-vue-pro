@@ -181,10 +181,8 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
                         .eq(PersonnelEmployeeDO::getTenantId, tenantId)
                         .eq(PersonnelEmployeeDO::getEmploymentStatus, EmploymentStatusEnum.ACTIVE.getStatus()))
                 .stream().collect(Collectors.toMap(PersonnelEmployeeDO::getId, Function.identity()));
-        if (employees.isEmpty()) {
-            return new ExpiryAlertResult(0, 0, 0, 0, adminUserApi.getActiveUserIdsByRoleCode("personnel_hr").isEmpty());
-        }
-        List<PersonnelEmployeeVisaPermitDO> permits = permitMapper.selectList(new LambdaQueryWrapperX<PersonnelEmployeeVisaPermitDO>()
+        List<PersonnelEmployeeVisaPermitDO> permits = employees.isEmpty() ? List.of()
+                : permitMapper.selectList(new LambdaQueryWrapperX<PersonnelEmployeeVisaPermitDO>()
                 .eq(PersonnelEmployeeVisaPermitDO::getTenantId, tenantId)
                 .in(PersonnelEmployeeVisaPermitDO::getEmployeeId, employees.keySet())
                 .eq(PersonnelEmployeeVisaPermitDO::getIsCurrent, true));
@@ -213,6 +211,9 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
                 log.warn("[scanAndNotifyExpiringPermits][hrUserId={} scope lookup failed, skipped]", hrId, ex);
             }
         }
+        if (employees.isEmpty()) {
+            return new ExpiryAlertResult(0, 0, 0, 0, hrScopes.isEmpty());
+        }
         int sentOk = 0;
         int failed = 0;
         int alerts = 0;
@@ -235,10 +236,9 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
     private ExpiryAlertResult notifyExpiringPermit(Long permitId,
                                                   Map<Long, DeptDataPermissionRespDTO> hrScopes, LocalDate today) {
         // Hold the row lock through sending so overlapping scans recheck the committed threshold.
-        PersonnelEmployeeVisaPermitDO permit = permitMapper.selectOne(new LambdaQueryWrapperX<PersonnelEmployeeVisaPermitDO>()
+        PersonnelEmployeeVisaPermitDO permit = permitMapper.selectOneForUpdate(new LambdaQueryWrapperX<PersonnelEmployeeVisaPermitDO>()
                 .eq(PersonnelEmployeeVisaPermitDO::getId, permitId)
-                .eq(PersonnelEmployeeVisaPermitDO::getIsCurrent, true)
-                .last("FOR UPDATE"));
+                .eq(PersonnelEmployeeVisaPermitDO::getIsCurrent, true));
         if (permit == null || permit.getExpiryDate() == null || !DATE_DRIVEN_STATUSES.contains(permit.getProcessStatus())) {
             return new ExpiryAlertResult(0, 0, 0, 0, hrScopes.isEmpty());
         }
