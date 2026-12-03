@@ -9,7 +9,6 @@ public interface ErrorCodeConstants {
 
     // ========== 员工 1-055-100-000 ==========
     ErrorCode EMPLOYEE_NOT_EXISTS = new ErrorCode(1_055_100_000, "员工不存在");
-    ErrorCode EMPLOYEE_ACCESS_DENIED = new ErrorCode(1_055_100_001, "无权访问该员工");
     ErrorCode EMPLOYEE_WRITE_ACCESS_DENIED = new ErrorCode(1_055_100_002, "无权编辑该员工");
     ErrorCode EMPLOYEE_NO_DUPLICATE = new ErrorCode(1_055_100_003, "员工编号已存在");
     ErrorCode EMPLOYEE_CHINA_ID_NO_DUPLICATE = new ErrorCode(1_055_100_004, "中国身份证号已存在");
@@ -21,7 +20,6 @@ public interface ErrorCodeConstants {
     ErrorCode EMPLOYEE_ASSIGN_MANAGER_DENIED = new ErrorCode(1_055_100_010, "无权指定该现场经理");
 
     // ========== 中方档案 1-055-105-000 ==========
-    ErrorCode CN_PROFILE_NOT_EXISTS = new ErrorCode(1_055_105_000, "中方档案不存在");
     ErrorCode CN_PROFILE_NATIONALITY_INVALID = new ErrorCode(1_055_105_001, "仅中国籍员工可维护中方档案");
     ErrorCode CN_PROFILE_ATTRIBUTE_INVALID = new ErrorCode(1_055_105_002, "人员属性不在有效字典范围内");
     ErrorCode CN_PROFILE_ENTERPRISE_NAME_REQUIRED = new ErrorCode(1_055_105_003, "当前人员属性必须填写企业名称");
