@@ -193,11 +193,10 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
             }
             String status = status(permit.getExpiryDate(), today);
             if (!status.equals(permit.getProcessStatus())) {
-                permitMapper.update(null, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
+                refreshed += permitMapper.update(null, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
                         .eq(PersonnelEmployeeVisaPermitDO::getId, permit.getId())
+                        .eq(PersonnelEmployeeVisaPermitDO::getExpiryDate, permit.getExpiryDate())
                         .set(PersonnelEmployeeVisaPermitDO::getProcessStatus, status));
-                permit.setProcessStatus(status);
-                refreshed++;
             }
         }
         Set<Long> hrIds = adminUserApi.getActiveUserIdsByRoleCode("personnel_hr");
