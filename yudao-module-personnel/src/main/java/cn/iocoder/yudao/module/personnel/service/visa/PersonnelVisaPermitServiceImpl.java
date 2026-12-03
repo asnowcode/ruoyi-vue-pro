@@ -24,7 +24,9 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDate;
@@ -50,6 +52,7 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
     @Resource private PersonnelAccessGuard accessGuard;
     @Resource private AdminUserApi adminUserApi;
     @Resource private NotifyMessageSendApi notifyMessageSendApi;
+    @Resource private PlatformTransactionManager transactionManager;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -195,61 +198,75 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
         int sentOk = 0;
         int failed = 0;
         int alerts = 0;
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         for (PersonnelEmployeeVisaPermitDO permit : permits) {
-            if (permit.getExpiryDate() == null || !DATE_DRIVEN_STATUSES.contains(permit.getProcessStatus())) {
-                continue;
-            }
-            long days = ChronoUnit.DAYS.between(today, permit.getExpiryDate());
-            Integer threshold = threshold(days);
-            if (threshold == null || permit.getLastAlertThreshold() != null && threshold >= permit.getLastAlertThreshold()) {
-                continue;
-            }
-            PersonnelEmployeeDO employee = employees.get(permit.getEmployeeId());
-            Set<Long> recipients = new LinkedHashSet<>(hrIds);
-            if (employee.getSiteManagerUserId() != null) {
-                try {
-                    AdminUserRespDTO manager = adminUserApi.getUser(employee.getSiteManagerUserId());
-                    if (manager != null && CommonStatusEnum.ENABLE.getStatus().equals(manager.getStatus())) {
-                        recipients.add(manager.getId());
-                    }
-                } catch (Exception ex) {
-                    failed++;
-                    log.warn("[scanAndNotifyExpiringPermits][permitId={} managerId={} lookup failed]",
-                            permit.getId(), employee.getSiteManagerUserId(), ex);
-                }
-            }
-            int successCount = 0;
-            for (Long userId : recipients) {
-                try {
-                    NotifySendSingleToUserReqDTO message = new NotifySendSingleToUserReqDTO();
-                    message.setUserId(userId);
-                    message.setTemplateCode("personnel_visa_expiry_alert");
-                    message.setTemplateParams(Map.of(
-                            "employeeName", StrUtil.blankToDefault(employee.getChineseName(), StrUtil.nullToEmpty(employee.getEnglishName())),
-                            "permitCategory", PermitCategoryEnum.valueOf(permit.getPermitCategory()).getName(),
-                            "permitNo", StrUtil.nullToEmpty(permit.getPermitNo()),
-                            "expiryDate", permit.getExpiryDate().toString(),
-                            "daysRemaining", days));
-                    // A disabled template returns null without sending a message.
-                    if (notifyMessageSendApi.sendSingleMessageToAdmin(message) != null) {
-                        successCount++;
-                        sentOk++;
-                    } else {
-                        failed++;
-                    }
-                } catch (Exception ex) {
-                    failed++;
-                    log.warn("[scanAndNotifyExpiringPermits][permitId={} userId={} send failed]", permit.getId(), userId, ex);
-                }
-            }
-            if (successCount > 0) {
-                permitMapper.update(null, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
-                        .eq(PersonnelEmployeeVisaPermitDO::getId, permit.getId())
-                        .set(PersonnelEmployeeVisaPermitDO::getLastAlertThreshold, threshold));
-                alerts++;
-            }
+            ExpiryAlertResult result = transaction.execute(ignored -> notifyExpiringPermit(
+                    permit.getId(), employees.get(permit.getEmployeeId()), hrIds, today));
+            sentOk += result.sentOk();
+            failed += result.failed();
+            alerts += result.alerts();
         }
         return new ExpiryAlertResult(refreshed, sentOk, failed, alerts, hrIds.isEmpty());
+    }
+
+    private ExpiryAlertResult notifyExpiringPermit(Long permitId, PersonnelEmployeeDO employee,
+                                                  Set<Long> hrIds, LocalDate today) {
+        // Hold the row lock through sending so overlapping scans recheck the committed threshold.
+        PersonnelEmployeeVisaPermitDO permit = permitMapper.selectOne(new LambdaQueryWrapperX<PersonnelEmployeeVisaPermitDO>()
+                .eq(PersonnelEmployeeVisaPermitDO::getId, permitId)
+                .eq(PersonnelEmployeeVisaPermitDO::getIsCurrent, true)
+                .last("FOR UPDATE"));
+        if (permit == null || permit.getExpiryDate() == null || !DATE_DRIVEN_STATUSES.contains(permit.getProcessStatus())) {
+            return new ExpiryAlertResult(0, 0, 0, 0, hrIds.isEmpty());
+        }
+        long days = ChronoUnit.DAYS.between(today, permit.getExpiryDate());
+        Integer threshold = threshold(days);
+        if (threshold == null || permit.getLastAlertThreshold() != null && threshold >= permit.getLastAlertThreshold()) {
+            return new ExpiryAlertResult(0, 0, 0, 0, hrIds.isEmpty());
+        }
+        int sentOk = 0;
+        int failed = 0;
+        Set<Long> recipients = new LinkedHashSet<>(hrIds);
+        if (employee.getSiteManagerUserId() != null) {
+            try {
+                AdminUserRespDTO manager = adminUserApi.getUser(employee.getSiteManagerUserId());
+                if (manager != null && CommonStatusEnum.ENABLE.getStatus().equals(manager.getStatus())) {
+                    recipients.add(manager.getId());
+                }
+            } catch (Exception ex) {
+                failed++;
+                log.warn("[scanAndNotifyExpiringPermits][permitId={} managerId={} lookup failed]",
+                        permit.getId(), employee.getSiteManagerUserId(), ex);
+            }
+        }
+        for (Long userId : recipients) {
+            try {
+                NotifySendSingleToUserReqDTO message = new NotifySendSingleToUserReqDTO();
+                message.setUserId(userId);
+                message.setTemplateCode("personnel_visa_expiry_alert");
+                message.setTemplateParams(Map.of(
+                        "employeeName", StrUtil.blankToDefault(employee.getChineseName(), StrUtil.nullToEmpty(employee.getEnglishName())),
+                        "permitCategory", PermitCategoryEnum.valueOf(permit.getPermitCategory()).getName(),
+                        "permitNo", StrUtil.nullToEmpty(permit.getPermitNo()),
+                        "expiryDate", permit.getExpiryDate().toString(),
+                        "daysRemaining", days));
+                // A disabled template returns null without sending a message.
+                if (notifyMessageSendApi.sendSingleMessageToAdmin(message) != null) {
+                    sentOk++;
+                } else {
+                    failed++;
+                }
+            } catch (Exception ex) {
+                failed++;
+                log.warn("[scanAndNotifyExpiringPermits][permitId={} userId={} send failed]", permit.getId(), userId, ex);
+            }
+        }
+        if (sentOk > 0) {
+            permitMapper.update(null, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
+                    .eq(PersonnelEmployeeVisaPermitDO::getId, permit.getId())
+                    .set(PersonnelEmployeeVisaPermitDO::getLastAlertThreshold, threshold));
+        }
+        return new ExpiryAlertResult(0, sentOk, failed, sentOk > 0 ? 1 : 0, hrIds.isEmpty());
     }
 
     private static final List<String> DATE_DRIVEN_STATUSES =
