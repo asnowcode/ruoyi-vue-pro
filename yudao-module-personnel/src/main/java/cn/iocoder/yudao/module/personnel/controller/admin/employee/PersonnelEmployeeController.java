@@ -39,7 +39,7 @@ public class PersonnelEmployeeController {
 
     @PostMapping("/import/preview")
     @Operation(summary = "预检员工 Excel 导入")
-    @PreAuthorize("@ss.hasPermission('personnel:employee:import')")
+    @PreAuthorize("@ss.hasPermission('personnel:employee:import') and @ss.hasPermission('personnel:employee:query-sensitive')")
     public CommonResult<PersonnelImportPreviewRespVO> previewImport(@RequestParam MultipartFile file,
             @RequestParam String templateType, @RequestParam(required = false) Long defaultDeptId) throws IOException {
         return success(importService.previewImport(file, templateType, defaultDeptId));
@@ -47,7 +47,7 @@ public class PersonnelEmployeeController {
 
     @PostMapping("/import/commit")
     @Operation(summary = "原子提交员工 Excel 导入")
-    @PreAuthorize("@ss.hasPermission('personnel:employee:import')")
+    @PreAuthorize("@ss.hasPermission('personnel:employee:import') and @ss.hasPermission('personnel:employee:query-sensitive')")
     public CommonResult<PersonnelImportCommitRespVO> commitImport(@RequestParam MultipartFile file,
             @RequestParam String templateType, @RequestParam(required = false) Long defaultDeptId,
             @RequestParam String commitPayloadJson) throws IOException {
