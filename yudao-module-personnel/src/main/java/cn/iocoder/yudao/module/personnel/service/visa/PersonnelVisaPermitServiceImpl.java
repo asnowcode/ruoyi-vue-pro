@@ -79,12 +79,22 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
         assertNoOtherCurrent(update);
         boolean resetAlert = !Objects.equals(old.getExpiryDate(), update.getExpiryDate())
                 || !Boolean.TRUE.equals(old.getIsCurrent()) && Boolean.TRUE.equals(update.getIsCurrent());
-        if (resetAlert) {
+        if (resetAlert && DATE_DRIVEN_STATUSES.contains(update.getProcessStatus())) {
             update.setProcessStatus(status(update.getExpiryDate(), LocalDate.now(ZONE)));
         }
         permitMapper.update(update, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
                 .eq(PersonnelEmployeeVisaPermitDO::getId, old.getId())
+                .set(update.getPermitSubType() == null, PersonnelEmployeeVisaPermitDO::getPermitSubType, null)
+                .set(update.getPermitNo() == null, PersonnelEmployeeVisaPermitDO::getPermitNo, null)
+                .set(update.getIssuingAuthority() == null, PersonnelEmployeeVisaPermitDO::getIssuingAuthority, null)
+                .set(update.getApplicationDate() == null, PersonnelEmployeeVisaPermitDO::getApplicationDate, null)
+                .set(update.getIssueDate() == null, PersonnelEmployeeVisaPermitDO::getIssueDate, null)
+                .set(update.getEffectiveDate() == null, PersonnelEmployeeVisaPermitDO::getEffectiveDate, null)
                 .set(update.getExpiryDate() == null, PersonnelEmployeeVisaPermitDO::getExpiryDate, null)
+                .set(update.getEntryType() == null, PersonnelEmployeeVisaPermitDO::getEntryType, null)
+                .set(update.getMaxStayDays() == null, PersonnelEmployeeVisaPermitDO::getMaxStayDays, null)
+                .set(update.getAttachmentUrl() == null, PersonnelEmployeeVisaPermitDO::getAttachmentUrl, null)
+                .set(update.getRemarks() == null, PersonnelEmployeeVisaPermitDO::getRemarks, null)
                 .set(resetAlert, PersonnelEmployeeVisaPermitDO::getLastAlertThreshold, null));
     }
 
@@ -168,6 +178,10 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
                 .eq(PersonnelEmployeeVisaPermitDO::getIsCurrent, true));
         int refreshed = 0;
         for (PersonnelEmployeeVisaPermitDO permit : permits) {
+            // APPLYING and CANCELLED are set by people, not by dates, so Pass 1 never overrides them.
+            if (permit.getExpiryDate() == null || !DATE_DRIVEN_STATUSES.contains(permit.getProcessStatus())) {
+                continue;
+            }
             String status = status(permit.getExpiryDate(), today);
             if (!status.equals(permit.getProcessStatus())) {
                 permitMapper.update(null, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
@@ -182,8 +196,7 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
         int failed = 0;
         int alerts = 0;
         for (PersonnelEmployeeVisaPermitDO permit : permits) {
-            if (permit.getExpiryDate() == null || !List.of(VALID.getStatus(), EXPIRING.getStatus(), EXPIRED.getStatus())
-                    .contains(permit.getProcessStatus())) {
+            if (permit.getExpiryDate() == null || !DATE_DRIVEN_STATUSES.contains(permit.getProcessStatus())) {
                 continue;
             }
             long days = ChronoUnit.DAYS.between(today, permit.getExpiryDate());
@@ -238,6 +251,9 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
         }
         return new ExpiryAlertResult(refreshed, sentOk, failed, alerts, hrIds.isEmpty());
     }
+
+    private static final List<String> DATE_DRIVEN_STATUSES =
+            List.of(VALID.getStatus(), EXPIRING.getStatus(), EXPIRED.getStatus());
 
     private static String status(LocalDate expiryDate, LocalDate today) {
         if (expiryDate == null) {
