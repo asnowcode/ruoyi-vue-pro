@@ -169,7 +169,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     public void deleteEmployee(Long id) {
         PersonnelEmployeeDO employee = accessGuard.assertCanManageEmployee(id, "personnel:employee:delete");
         disableAccount(employee);
-        employeeMapper.update(null, new LambdaUpdateWrapper<PersonnelEmployeeDO>()
+        employeeMapper.update(new PersonnelEmployeeDO(), new LambdaUpdateWrapper<PersonnelEmployeeDO>()
                 .eq(PersonnelEmployeeDO::getId, id).set(PersonnelEmployeeDO::getUserId, null));
         profileMapper.delete(PersonnelEmployeeCnProfileDO::getEmployeeId, id);
         permitMapper.delete(PersonnelEmployeeVisaPermitDO::getEmployeeId, id);
@@ -364,7 +364,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             throw exception(CN_PROFILE_REPORTED_CAMP_REQUIRED);
         }
         if (Boolean.TRUE.equals(profile.getIsInProjectCountry()) || camp == null) {
-            profileMapper.update(null, new LambdaUpdateWrapper<PersonnelEmployeeCnProfileDO>()
+            profileMapper.update(new PersonnelEmployeeCnProfileDO(), new LambdaUpdateWrapper<PersonnelEmployeeCnProfileDO>()
                     .eq(PersonnelEmployeeCnProfileDO::getId, profile.getId())
                     .set(PersonnelEmployeeCnProfileDO::getReportedCampName, camp));
         }
@@ -387,7 +387,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     }
 
     private void setAccount(Long employeeId, Long userId) {
-        employeeMapper.update(null, new LambdaUpdateWrapper<PersonnelEmployeeDO>()
+        employeeMapper.update(new PersonnelEmployeeDO(), new LambdaUpdateWrapper<PersonnelEmployeeDO>()
                 .eq(PersonnelEmployeeDO::getId, employeeId).set(PersonnelEmployeeDO::getUserId, userId));
     }
 
