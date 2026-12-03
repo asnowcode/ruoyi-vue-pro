@@ -69,6 +69,7 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
     @Resource private PersonnelVisaPermitService service;
     @Resource private PersonnelEmployeeMapper employeeMapper;
     @Resource private PersonnelEmployeeVisaPermitMapper permitMapper;
+    @Resource private javax.sql.DataSource dataSource;
     @MockitoBean private PermissionCommonApi permissionApi;
     @MockitoBean private AdminUserApi adminUserApi;
     @MockitoBean private NotifyMessageSendApi notifyApi;
@@ -268,6 +269,46 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
         assertTrue(result.toString().startsWith("WARN"));
         assertEquals(7, permitMapper.selectById(permit.getId()).getLastAlertThreshold());
         verify(notifyApi).sendSingleMessageToAdmin(argThat(req -> req.getUserId().equals(12L)));
+    }
+
+    @Test
+    void failedPermitTransactionRollsBackAndContinuesWithNextPermit() {
+        PersonnelEmployeeDO firstEmployee = employee();
+        PersonnelEmployeeVisaPermitDO first = insertPermit(firstEmployee.getId(), 7, true);
+        first.setPermitNo("FIRST");
+        permitMapper.updateById(first);
+        PersonnelEmployeeDO secondEmployee = employee();
+        PersonnelEmployeeVisaPermitDO second = insertPermit(secondEmployee.getId(), 7, true);
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        jdbc.execute("ALTER TABLE personnel_employee_visa_permit ADD CONSTRAINT test_threshold_failure "
+                + "CHECK (id <> " + first.getId() + " OR last_alert_threshold IS NULL)");
+        when(notifyApi.sendSingleMessageToAdmin(any())).thenAnswer(invocation -> {
+            // Model the notify insert joining the permit transaction with an observable database write.
+            NotifySendSingleToUserReqDTO message = invocation.getArgument(0);
+            Long employeeId = "FIRST".equals(message.getTemplateParams().get("permitNo"))
+                    ? firstEmployee.getId() : secondEmployee.getId();
+            employeeMapper.updateById(new PersonnelEmployeeDO().setId(employeeId).setRemarks("sent"));
+            return 100L;
+        });
+        try {
+            var result = service.scanAndNotifyExpiringPermits();
+            assertEquals(1, result.failed());
+            assertEquals(1, result.sentOk());
+            assertEquals(1, result.alerts());
+            assertNull(permitMapper.selectById(first.getId()).getLastAlertThreshold());
+            assertEquals(7, permitMapper.selectById(second.getId()).getLastAlertThreshold());
+            assertNull(employeeMapper.selectById(firstEmployee.getId()).getRemarks());
+            assertEquals("sent", employeeMapper.selectById(secondEmployee.getId()).getRemarks());
+            clearInvocations(notifyApi);
+            when(notifyApi.sendSingleMessageToAdmin(any())).thenReturn(100L);
+            assertEquals(1, service.scanAndNotifyExpiringPermits().failed());
+            verify(notifyApi).sendSingleMessageToAdmin(any());
+        } finally {
+            jdbc.execute("ALTER TABLE personnel_employee_visa_permit DROP CONSTRAINT test_threshold_failure");
+        }
+        var retry = service.scanAndNotifyExpiringPermits();
+        assertEquals(1, retry.sentOk());
+        assertEquals(7, permitMapper.selectById(first.getId()).getLastAlertThreshold());
     }
 
     @Test
