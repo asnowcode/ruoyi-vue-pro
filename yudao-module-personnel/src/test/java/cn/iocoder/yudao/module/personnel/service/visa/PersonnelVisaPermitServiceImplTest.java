@@ -482,6 +482,22 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
         }
     }
 
+    @Test
+    void failingHrScopeLookupSkipsOnlyThatRecipient() {
+        when(adminUserApi.getActiveUserIdsByRoleCode("personnel_hr")).thenReturn(Set.of(11L, 14L));
+        when(permissionApi.getDeptDataPermission(11L)).thenThrow(new IllegalStateException("scope lookup failed"));
+        when(permissionApi.getDeptDataPermission(14L)).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee().getId(), 7, true);
+
+        var result = service.scanAndNotifyExpiringPermits();
+
+        assertEquals(1, result.sentOk());
+        assertEquals(1, result.alerts());
+        verify(notifyApi).sendSingleMessageToAdmin(argThat(req -> req.getUserId().equals(14L)));
+        verify(notifyApi, never()).sendSingleMessageToAdmin(argThat(req -> req.getUserId().equals(11L)));
+        assertEquals(7, permitMapper.selectById(permit.getId()).getLastAlertThreshold());
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void outOfScopeHrLeavesThresholdUnsetUnlessSiteManagerReceivesAlert(boolean hasManager) {
