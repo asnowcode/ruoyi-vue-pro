@@ -90,6 +90,15 @@ class PersonnelCnProfileServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void exportAuditBizNoIsNumericSoTheOperateLogIsWritten() throws Exception {
+        // LogRecordServiceImpl parses bizNo with Long.parseLong and drops the audit row otherwise.
+        com.mzt.logapi.starter.annotation.LogRecord logRecord = PersonnelCnProfileServiceImpl.class
+                .getMethod("exportCnReport", jakarta.servlet.http.HttpServletResponse.class)
+                .getAnnotation(com.mzt.logapi.starter.annotation.LogRecord.class);
+        assertDoesNotThrow(() -> Long.parseLong(logRecord.bizNo()));
+    }
+
+    @Test
     void saveUpsertsAndClearsNullableFieldsWithoutChangingProfileId() {
         PersonnelEmployeeDO employee = employee(12L);
         PersonnelCnProfileSaveReqVO req = request(employee.getId());
