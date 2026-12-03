@@ -352,21 +352,93 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void previewIgnoresDataPermissionButKeepsTenantAndCommitRequiresHrOrAll() throws Exception {
+    void previewHidesOutOfScopeMatchesButKeepsTenantAndCommitRequiresHrOrAll() throws Exception {
         var employee = employee("Alice", "P1", "E1");
         var file = file(ROSTER_1, 1, List.of(roster("Alice", "P1")));
         when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(Set.of(99L)));
         login();
         var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
-        assertEquals("UPDATE", preview.getRows().getFirst().getStatus(), preview.toString());
-        assertEquals(employee.getId(), preview.getRows().getFirst().getEmployeeId());
+        assertEquals("INVALID", preview.getRows().getFirst().getStatus(), preview.toString());
+        assertNull(preview.getRows().getFirst().getEmployeeId());
         assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)));
         when(permissionApi.hasAnyRoles(7L, "personnel_hr")).thenReturn(true);
         when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(Set.of(12L)));
         login();
-        assertTrue(service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)).isSuccess());
+        assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
         TenantContextHolder.setTenantId(2L);
         assertEquals("CREATE", service.previewImport(file, "ROSTER_GENERAL", 12L).getRows().getFirst().getStatus());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Wrong Guess", "Secret Person"})
+    void hiddenNaturalMatchNeverRevealsIdentityOrTimestampsAndCannotCommit(String name) throws Exception {
+        var hidden = employee("Secret Person", "SECRET1", "SECRET-E1");
+        hidden.setDeptId(99L);
+        employeeMapper.updateById(hidden);
+        var profile = new PersonnelEmployeeCnProfileDO();
+        profile.setEmployeeId(hidden.getId());
+        profile.setPersonnelAttribute("CNPC");
+        profile.setDepartmentName("Hidden department");
+        profile.setCnPosition("Engineer");
+        profile.setDomesticPhone("13812345678");
+        profile.setIsInProjectCountry(false);
+        profileMapper.insert(profile);
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO()
+                .setDeptIds(Set.of(12L)).setSelf(true));
+        when(permissionApi.hasAnyRoles(7L, "personnel_hr")).thenReturn(true);
+        login();
+        assertNull(employeeMapper.selectById(hidden.getId()));
+        var file = file(ROSTER_1, 1, List.of(roster(name, "SECRET1")));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        var row = preview.getRows().getFirst();
+        assertAll(
+                () -> assertEquals("INVALID", row.getStatus()),
+                () -> assertEquals("匹配到无权访问的员工", row.getReason()),
+                () -> assertNull(row.getEmployeeId()),
+                () -> assertNull(row.getEmployeeUpdateTime()),
+                () -> assertNull(row.getCnProfileUpdateTime()),
+                () -> assertTrue(row.getCandidates().isEmpty()));
+        var request = payload(preview);
+        var resolution = new PersonnelImportCommitReqVO.Resolution();
+        resolution.setRowIndex(row.getRowIndex());
+        resolution.setAction(FORCE_CREATE);
+        request.getResolutions().add(resolution);
+        var result = service.commitImport(file, "ROSTER_GENERAL", 12L, request);
+        assertFalse(result.isSuccess());
+        assertEquals("匹配到无权访问的员工", result.getConflicts().getFirst().getReason());
+        assertEquals(1L, DataPermissionUtils.executeIgnore(() -> employeeMapper.selectCount()));
+    }
+
+    @Test
+    void nameConflictCandidatesHideOtherDepartmentsAndForgedBindingIsRefused() throws Exception {
+        var hidden = employee("Alice", "HIDDEN", "HIDDEN-E1");
+        hidden.setDeptId(99L);
+        hidden.setCompany("Company");
+        employeeMapper.updateById(hidden);
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(Set.of(12L)));
+        when(permissionApi.hasAnyRoles(7L, "personnel_hr")).thenReturn(true);
+        login();
+        var file = file(ROSTER_1, 1, List.of(roster("Alice", "NEW")));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        assertEquals("CREATE", preview.getRows().getFirst().getStatus());
+        assertTrue(preview.getRows().getFirst().getCandidates().isEmpty());
+        var visible = employee("Alice", "VISIBLE", "VISIBLE-E1");
+        visible.setCompany("Company");
+        employeeMapper.updateById(visible);
+        preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        var candidates = preview.getRows().getFirst().getCandidates();
+        assertEquals(List.of(visible.getId()), candidates.stream().map(PersonnelImportPreviewRespVO.Candidate::getEmployeeId).toList());
+        var request = payload(preview);
+        var resolution = new PersonnelImportCommitReqVO.Resolution();
+        resolution.setRowIndex(2);
+        resolution.setAction(BIND_EMPLOYEE);
+        resolution.setTargetEmployeeId(hidden.getId());
+        request.getResolutions().add(resolution);
+        request.getExpectedRows().getFirst().setEmployeeId(hidden.getId());
+        request.getExpectedRows().getFirst().setEmployeeUpdateTime(hidden.getUpdateTime().toString());
+        var result = service.commitImport(file, "ROSTER_GENERAL", 12L, request);
+        assertFalse(result.isSuccess());
+        assertEquals("匹配到无权访问的员工", result.getConflicts().getFirst().getReason());
     }
 
     @Test
