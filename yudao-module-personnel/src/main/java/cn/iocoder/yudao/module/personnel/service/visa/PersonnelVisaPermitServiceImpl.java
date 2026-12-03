@@ -220,7 +220,7 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
         for (PersonnelEmployeeVisaPermitDO permit : permits) {
             try {
                 ExpiryAlertResult result = transaction.execute(ignored -> notifyExpiringPermit(
-                        permit.getId(), employees.get(permit.getEmployeeId()), hrScopes, today));
+                        permit.getId(), hrScopes, today));
                 sentOk += result.sentOk();
                 failed += result.failed();
                 alerts += result.alerts();
@@ -232,7 +232,7 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
         return new ExpiryAlertResult(refreshed, sentOk, failed, alerts, hrIds.isEmpty());
     }
 
-    private ExpiryAlertResult notifyExpiringPermit(Long permitId, PersonnelEmployeeDO employee,
+    private ExpiryAlertResult notifyExpiringPermit(Long permitId,
                                                   Map<Long, DeptDataPermissionRespDTO> hrScopes, LocalDate today) {
         // Hold the row lock through sending so overlapping scans recheck the committed threshold.
         PersonnelEmployeeVisaPermitDO permit = permitMapper.selectOne(new LambdaQueryWrapperX<PersonnelEmployeeVisaPermitDO>()
@@ -240,6 +240,10 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
                 .eq(PersonnelEmployeeVisaPermitDO::getIsCurrent, true)
                 .last("FOR UPDATE"));
         if (permit == null || permit.getExpiryDate() == null || !DATE_DRIVEN_STATUSES.contains(permit.getProcessStatus())) {
+            return new ExpiryAlertResult(0, 0, 0, 0, hrScopes.isEmpty());
+        }
+        PersonnelEmployeeDO employee = employeeMapper.selectById(permit.getEmployeeId());
+        if (employee == null || !EmploymentStatusEnum.ACTIVE.getStatus().equals(employee.getEmploymentStatus())) {
             return new ExpiryAlertResult(0, 0, 0, 0, hrScopes.isEmpty());
         }
         long days = ChronoUnit.DAYS.between(today, permit.getExpiryDate());
