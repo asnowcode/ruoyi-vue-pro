@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import cn.hutool.core.util.ReflectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
@@ -61,6 +63,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     @Resource private DeptApi deptApi;
     @Resource private RoleApi roleApi;
     @Resource private ConfigApi configApi;
+    @Resource private PermissionCommonApi permissionApi;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -231,7 +234,10 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         PersonnelEmployeeDO employee = accessGuard.assertCanManageEmployee(reqVO.getEmployeeId(),
                 "personnel:employee:manage-account");
         assertUnbound(employee);
-        if (reqVO.getRoleIds() != null) {
+        if (reqVO.getRoleIds() != null && !reqVO.getRoleIds().isEmpty()) {
+            if (!permissionApi.hasAnyPermissions(SecurityFrameworkUtils.getLoginUserId(), "system:permission:assign-user-role")) {
+                throw exception(EMPLOYEE_ACCOUNT_ROLE_ASSIGN_DENIED);
+            }
             for (Long roleId : reqVO.getRoleIds()) {
                 RoleRespDTO role = roleApi.getRole(roleId);
                 if (role == null || !CommonStatusEnum.ENABLE.getStatus().equals(role.getStatus())
