@@ -2,7 +2,9 @@ package cn.iocoder.yudao.module.personnel.controller.admin.employee;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.personnel.service.excel.PersonnelImportService;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.*;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
 import cn.iocoder.yudao.module.personnel.service.employee.PersonnelEmployeeService;
@@ -14,6 +16,9 @@ import jakarta.validation.constraints.Positive;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -28,6 +33,27 @@ public class PersonnelEmployeeController {
 
     @Resource
     private PersonnelEmployeeService employeeService;
+
+    @Resource
+    private PersonnelImportService importService;
+
+    @PostMapping("/import/preview")
+    @Operation(summary = "预检员工 Excel 导入")
+    @PreAuthorize("@ss.hasPermission('personnel:employee:import') and @ss.hasPermission('personnel:employee:query-sensitive')")
+    public CommonResult<PersonnelImportPreviewRespVO> previewImport(@RequestParam MultipartFile file,
+            @RequestParam String templateType, @RequestParam(required = false) Long defaultDeptId) throws IOException {
+        return success(importService.previewImport(file, templateType, defaultDeptId));
+    }
+
+    @PostMapping("/import/commit")
+    @Operation(summary = "原子提交员工 Excel 导入")
+    @PreAuthorize("@ss.hasPermission('personnel:employee:import') and @ss.hasPermission('personnel:employee:query-sensitive')")
+    public CommonResult<PersonnelImportCommitRespVO> commitImport(@RequestParam MultipartFile file,
+            @RequestParam String templateType, @RequestParam(required = false) Long defaultDeptId,
+            @RequestParam String commitPayloadJson) throws IOException {
+        return success(importService.commitImport(file, templateType, defaultDeptId,
+                JsonUtils.parseObject(commitPayloadJson, PersonnelImportCommitReqVO.class)));
+    }
 
     @PostMapping("/create")
     @Operation(summary = "创建员工")

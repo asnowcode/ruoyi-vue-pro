@@ -44,5 +44,6 @@ public interface ErrorCodeConstants {
     ErrorCode IMPORT_IDENTITY_LOCKED = new ErrorCode(1_055_115_003, "导入不能覆盖已有静态身份信息");
     ErrorCode IMPORT_CONCURRENT_MODIFICATION = new ErrorCode(1_055_115_004, "员工或中方档案已变更，请重新预检");
     ErrorCode IMPORT_CONFLICT_UNRESOLVED = new ErrorCode(1_055_115_005, "导入存在未解决的冲突，请重新预检");
+    ErrorCode IMPORT_FILE_INVALID = new ErrorCode(1_055_115_006, "导入文件无效，请检查文件和模板类型");
 
 }

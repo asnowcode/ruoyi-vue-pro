@@ -1,14 +1,21 @@
 package cn.iocoder.yudao.module.personnel.controller.admin.employee;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelEmployeePageReqVO;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
 import cn.iocoder.yudao.module.personnel.service.employee.PersonnelEmployeeService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.springframework.expression.spel.standard.SpelExpressionParser;
+import org.springframework.expression.spel.support.StandardEvaluationContext;
+import org.springframework.security.access.prepost.PreAuthorize;
 
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -18,6 +25,27 @@ class PersonnelEmployeeControllerTest extends BaseMockitoUnitTest {
 
     @InjectMocks private PersonnelEmployeeController controller;
     @Mock private PersonnelEmployeeService service;
+
+    @ParameterizedTest
+    @CsvSource({"previewImport, false, false, false", "previewImport, true, false, false",
+            "previewImport, false, true, false", "previewImport, true, true, true",
+            "commitImport, false, false, false", "commitImport, true, false, false",
+            "commitImport, false, true, false", "commitImport, true, true, true"})
+    void importEndpointsRequireImportAndSensitiveQueryPermissions(String methodName, boolean canImport,
+                                                                  boolean canQuerySensitive, boolean allowed) {
+        var method = Arrays.stream(PersonnelEmployeeController.class.getDeclaredMethods())
+                .filter(candidate -> candidate.getName().equals(methodName)).findFirst().orElseThrow();
+        var security = mock(SecurityFrameworkService.class);
+        when(security.hasPermission(anyString())).thenAnswer(invocation -> switch ((String) invocation.getArgument(0)) {
+            case "personnel:employee:import" -> canImport;
+            case "personnel:employee:query-sensitive" -> canQuerySensitive;
+            default -> false;
+        });
+        var context = new StandardEvaluationContext();
+        context.setBeanResolver((evaluationContext, beanName) -> security);
+        var expression = new SpelExpressionParser().parseExpression(method.getAnnotation(PreAuthorize.class).value());
+        assertEquals(allowed, expression.getValue(context, Boolean.class));
+    }
 
     @Test
     void pageResolvesEachDistinctDepartmentOncePerRequest() {

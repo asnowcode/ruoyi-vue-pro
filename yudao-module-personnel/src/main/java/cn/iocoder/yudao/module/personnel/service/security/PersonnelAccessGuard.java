@@ -24,6 +24,15 @@ public class PersonnelAccessGuard {
     @Resource
     private PersonnelEmployeeMapper employeeMapper;
 
+    public void assertCanImport(boolean commit) {
+        assertPermission("personnel:employee:import");
+        assertPermission("personnel:employee:query-sensitive");
+        if (commit && !Boolean.TRUE.equals(scope().getAll())
+                && !permissionApi.hasAnyRoles(loginUserId(), "personnel_hr")) {
+            throw exception(EMPLOYEE_WRITE_ACCESS_DENIED);
+        }
+    }
+
     public void assertCanCreateEmployee(Long deptId, Long siteManagerUserId) {
         assertPermission("personnel:employee:create");
         assertDepartmentScope(deptId);
@@ -71,8 +80,11 @@ public class PersonnelAccessGuard {
     }
 
     public void assertDepartmentScope(Long deptId) {
-        DeptDataPermissionRespDTO scope = scope();
-        if (!Boolean.TRUE.equals(scope.getAll())
+        assertDepartmentScope(deptId, scope());
+    }
+
+    public void assertDepartmentScope(Long deptId, DeptDataPermissionRespDTO scope) {
+        if (scope == null || !Boolean.TRUE.equals(scope.getAll())
                 && (deptId == null || scope.getDeptIds() == null || !scope.getDeptIds().contains(deptId))) {
             throw exception(EMPLOYEE_WRITE_ACCESS_DENIED);
         }

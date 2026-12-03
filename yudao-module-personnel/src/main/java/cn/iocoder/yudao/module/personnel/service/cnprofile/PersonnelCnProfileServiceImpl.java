@@ -14,7 +14,6 @@ import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMap
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
 import cn.iocoder.yudao.module.personnel.util.PersonnelSensitiveFieldUtils;
 import cn.iocoder.yudao.module.system.api.dict.DictDataApi;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.mzt.logapi.starter.annotation.LogRecord;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletResponse;
@@ -27,6 +26,7 @@ import java.time.LocalDate;
 import java.time.Period;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -65,14 +65,7 @@ public class PersonnelCnProfileServiceImpl implements PersonnelCnProfileService 
         profile.setHrAffiliatedUnit(StrUtil.trimToNull(profile.getHrAffiliatedUnit()));
         profile.setRotationCycle(StrUtil.trimToNull(profile.getRotationCycle()));
         profile.setReportedCampName(StrUtil.trimToNull(profile.getReportedCampName()));
-        validateAttribute(profile.getPersonnelAttribute());
-        if (Set.of("NON_CNPC", "CENTRAL_SOE", "PRIVATE_ENTERPRISE").contains(profile.getPersonnelAttribute())
-                && profile.getEnterpriseName() == null) {
-            throw exception(CN_PROFILE_ENTERPRISE_NAME_REQUIRED);
-        }
-        if (Boolean.TRUE.equals(profile.getIsInProjectCountry()) && profile.getReportedCampName() == null) {
-            throw exception(CN_PROFILE_REPORTED_CAMP_REQUIRED);
-        }
+        validateProfile(profile);
         PersonnelEmployeeCnProfileDO old = getCnProfileByEmployee(profile.getEmployeeId());
         if (old == null) {
             profileMapper.insert(profile);
@@ -80,18 +73,36 @@ public class PersonnelCnProfileServiceImpl implements PersonnelCnProfileService 
             profile.setDomesticPhone(PersonnelSensitiveFieldUtils.keepStoredIfMasked(
                     profile.getDomesticPhone(), old.getDomesticPhone()));
             profile.setId(old.getId());
-            profileMapper.update(profile, new LambdaUpdateWrapper<PersonnelEmployeeCnProfileDO>()
-                    .eq(PersonnelEmployeeCnProfileDO::getId, old.getId())
-                    .set(profile.getEnterpriseName() == null, PersonnelEmployeeCnProfileDO::getEnterpriseName, null)
-                    .set(profile.getHrAffiliatedUnit() == null, PersonnelEmployeeCnProfileDO::getHrAffiliatedUnit, null)
-                    .set(profile.getRotationCycle() == null, PersonnelEmployeeCnProfileDO::getRotationCycle, null)
-                    .set(profile.getReportedCampName() == null, PersonnelEmployeeCnProfileDO::getReportedCampName, null)
-                    .set(profile.getHostCountryRegion() == null, PersonnelEmployeeCnProfileDO::getHostCountryRegion, null)
-                    .set(profile.getHostCountryCity() == null, PersonnelEmployeeCnProfileDO::getHostCountryCity, null)
-                    .set(profile.getDepartureAbroadDate() == null, PersonnelEmployeeCnProfileDO::getDepartureAbroadDate, null)
-                    .set(profile.getDomesticProvince() == null, PersonnelEmployeeCnProfileDO::getDomesticProvince, null)
-                    .set(profile.getDomesticAddress() == null, PersonnelEmployeeCnProfileDO::getDomesticAddress, null)
-                    .set(profile.getRemarks() == null, PersonnelEmployeeCnProfileDO::getRemarks, null));
+            profileMapper.updateClearingNullableFields(profile);
+        }
+    }
+
+    @Override
+    public void validateProfile(PersonnelEmployeeCnProfileDO profile) {
+        validateProfile(profile, new HashMap<>());
+    }
+
+    @Override
+    public void validateProfile(PersonnelEmployeeCnProfileDO profile, Map<String, RuntimeException> attributeValidations) {
+        String attribute = profile.getPersonnelAttribute();
+        if (!attributeValidations.containsKey(attribute)) {
+            RuntimeException failure = null;
+            try {
+                validateAttribute(attribute);
+            } catch (RuntimeException ex) {
+                failure = ex;
+            }
+            attributeValidations.put(attribute, failure);
+        }
+        if (attributeValidations.get(attribute) != null) {
+            throw attributeValidations.get(attribute);
+        }
+        if (Set.of("NON_CNPC", "CENTRAL_SOE", "PRIVATE_ENTERPRISE").contains(profile.getPersonnelAttribute())
+                && StrUtil.isBlank(profile.getEnterpriseName())) {
+            throw exception(CN_PROFILE_ENTERPRISE_NAME_REQUIRED);
+        }
+        if (Boolean.TRUE.equals(profile.getIsInProjectCountry()) && StrUtil.isBlank(profile.getReportedCampName())) {
+            throw exception(CN_PROFILE_REPORTED_CAMP_REQUIRED);
         }
     }
 
