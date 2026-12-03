@@ -483,6 +483,56 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void alertUsesEmployeeDetailsCommittedAfterScanStarts() {
+        PersonnelEmployeeDO employee = employee();
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSiteManagerUserId(12L));
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee.getId(), 7, true);
+        when(adminUserApi.getActiveUserIdsByRoleCode("personnel_hr")).thenReturn(Set.of(11L, 14L));
+        when(permissionApi.getDeptDataPermission(11L)).thenAnswer(invocation -> {
+            employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId())
+                    .setDeptId(99L).setSiteManagerUserId(13L).setChineseName("Current Name"));
+            return new DeptDataPermissionRespDTO().setDeptIds(Set.of(12L));
+        });
+        when(permissionApi.getDeptDataPermission(14L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(Set.of(99L)));
+        when(adminUserApi.getUser(12L)).thenReturn(new AdminUserRespDTO().setId(12L).setStatus(0));
+        when(adminUserApi.getUser(13L)).thenReturn(new AdminUserRespDTO().setId(13L).setStatus(0));
+
+        var result = service.scanAndNotifyExpiringPermits();
+
+        assertEquals(2, result.sentOk());
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> messages = ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyApi, times(2)).sendSingleMessageToAdmin(messages.capture());
+        assertEquals(Set.of(13L, 14L), messages.getAllValues().stream()
+                .map(NotifySendSingleToUserReqDTO::getUserId).collect(java.util.stream.Collectors.toSet()));
+        messages.getAllValues().forEach(message -> assertEquals("Current Name", message.getTemplateParams().get("employeeName")));
+        verify(permissionApi).getDeptDataPermission(11L);
+        verify(permissionApi).getDeptDataPermission(14L);
+        assertEquals(7, permitMapper.selectById(permit.getId()).getLastAlertThreshold());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DEMOBILIZED", "DELETED"})
+    void alertSkipsEmployeeWhoLeftAfterScanStarts(String change) {
+        PersonnelEmployeeDO employee = employee();
+        PersonnelEmployeeVisaPermitDO permit = insertPermit(employee.getId(), 7, true);
+        when(permissionApi.getDeptDataPermission(11L)).thenAnswer(invocation -> {
+            if ("DELETED".equals(change)) {
+                employeeMapper.deleteById(employee.getId());
+            } else {
+                employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setEmploymentStatus(change));
+            }
+            return new DeptDataPermissionRespDTO().setAll(true);
+        });
+
+        var result = service.scanAndNotifyExpiringPermits();
+
+        assertEquals(0, result.sentOk());
+        assertEquals(0, result.alerts());
+        verify(notifyApi, never()).sendSingleMessageToAdmin(any());
+        assertNull(permitMapper.selectById(permit.getId()).getLastAlertThreshold());
+    }
+
+    @Test
     void failingHrScopeLookupSkipsOnlyThatRecipient() {
         when(adminUserApi.getActiveUserIdsByRoleCode("personnel_hr")).thenReturn(Set.of(11L, 14L));
         when(permissionApi.getDeptDataPermission(11L)).thenThrow(new IllegalStateException("scope lookup failed"));
