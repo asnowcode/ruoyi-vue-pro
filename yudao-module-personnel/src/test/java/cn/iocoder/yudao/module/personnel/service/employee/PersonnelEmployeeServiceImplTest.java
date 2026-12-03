@@ -99,6 +99,32 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void provisionRequiresSystemRoleAssignmentPermissionBeforeCreatingAccount() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        when(permissionApi.hasAnyPermissions(7L, "system:permission:assign-user-role")).thenReturn(false);
+        when(roleApi.getRole(21L)).thenReturn(new RoleRespDTO().setId(21L).setCode("custom_privileged").setStatus(0));
+        when(adminUserApi.createUserForEmployee(any())).thenReturn(101L);
+
+        assertCode(1_055_100_013, () -> service.provisionSystemAccount(provisionRequest(employee.getId())));
+        verify(adminUserApi, never()).createUserForEmployee(any());
+        assertNull(service.getEmployee(employee.getId()).getUserId());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @org.junit.jupiter.params.provider.EmptySource
+    void provisionWithoutRolesDoesNotRequireSystemRoleAssignmentPermission(Set<Long> roles) {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        when(permissionApi.hasAnyPermissions(7L, "system:permission:assign-user-role")).thenReturn(false);
+        when(adminUserApi.createUserForEmployee(any())).thenReturn(101L);
+        PersonnelProvisionAccountReqVO req = provisionRequest(employee.getId());
+        req.setRoleIds(roles);
+
+        assertEquals(101L, service.provisionSystemAccount(req));
+        verifyNoInteractions(roleApi);
+    }
+
+    @Test
     void snowflakeNormalizationAndPlantDerivation() {
         PersonnelEmployeeCreateReqVO req = createRequest(12L);
         req.setEmployeeNo(" em-p 1 ");
