@@ -65,6 +65,13 @@ class DeptApiImplTest extends BaseDbUnitTest {
                 .filter(dept -> dept.getId().equals(second.getId())).findFirst().orElseThrow().getStatus());
     }
 
+    @Test
+    void testGetDeptListByNamesEmptyInputNeedsNoTenantOrQuery() {
+        TenantContextHolder.clear(); // A query would fail without the tenant required by the interceptor.
+        assertEquals(List.of(), deptApi.getDeptListByNames(null));
+        assertEquals(List.of(), deptApi.getDeptListByNames(List.of()));
+    }
+
     private DeptDO insertDept(String name, CommonStatusEnum status) {
         DeptDO dept = new DeptDO().setName(name).setStatus(status.getStatus());
         deptMapper.insert(dept);

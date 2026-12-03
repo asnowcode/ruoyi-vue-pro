@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.system.api.dept;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
+import cn.iocoder.yudao.module.system.dal.mysql.dept.DeptMapper;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
 import org.springframework.stereotype.Service;
 
@@ -20,6 +21,8 @@ public class DeptApiImpl implements DeptApi {
 
     @Resource
     private DeptService deptService;
+    @Resource
+    private DeptMapper deptMapper;
 
     @Override
     public DeptRespDTO getDept(Long id) {
@@ -31,6 +34,11 @@ public class DeptApiImpl implements DeptApi {
     public List<DeptRespDTO> getDeptList(Collection<Long> ids) {
         List<DeptDO> depts = deptService.getDeptList(ids);
         return BeanUtils.toBean(depts, DeptRespDTO.class);
+    }
+
+    @Override
+    public List<DeptRespDTO> getDeptListByNames(Collection<String> names) {
+        return BeanUtils.toBean(deptMapper.selectList(DeptDO::getName, names), DeptRespDTO.class);
     }
 
     @Override

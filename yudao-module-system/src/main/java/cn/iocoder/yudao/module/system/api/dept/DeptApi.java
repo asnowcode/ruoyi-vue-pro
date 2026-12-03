@@ -33,6 +33,14 @@ public interface DeptApi {
     List<DeptRespDTO> getDeptList(Collection<Long> ids);
 
     /**
+     * 获得当前租户下名称精确匹配的所有部门，包含被禁用的部门
+     *
+     * @param names 部门名称数组，为空时返回空列表
+     * @return 部门信息数组，同名部门全部返回
+     */
+    List<DeptRespDTO> getDeptListByNames(Collection<String> names);
+
+    /**
      * 校验部门们是否有效。如下情况，视为无效：
      * 1. 部门编号不存在
      * 2. 部门被禁用
