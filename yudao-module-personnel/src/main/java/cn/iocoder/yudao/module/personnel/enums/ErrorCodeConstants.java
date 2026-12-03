@@ -1,0 +1,42 @@
+package cn.iocoder.yudao.module.personnel.enums;
+
+import cn.iocoder.yudao.framework.common.exception.ErrorCode;
+
+/**
+ * 人员模块错误码，使用 1-055-000-000 段。
+ */
+public interface ErrorCodeConstants {
+
+    // ========== 员工 1-055-100-000 ==========
+    ErrorCode EMPLOYEE_NOT_EXISTS = new ErrorCode(1_055_100_000, "员工不存在");
+    ErrorCode EMPLOYEE_ACCESS_DENIED = new ErrorCode(1_055_100_001, "无权访问该员工");
+    ErrorCode EMPLOYEE_WRITE_ACCESS_DENIED = new ErrorCode(1_055_100_002, "无权编辑该员工");
+    ErrorCode EMPLOYEE_NO_DUPLICATE = new ErrorCode(1_055_100_003, "员工编号已存在");
+    ErrorCode EMPLOYEE_CHINA_ID_NO_DUPLICATE = new ErrorCode(1_055_100_004, "中国身份证号已存在");
+    ErrorCode EMPLOYEE_LOCAL_ID_NO_DUPLICATE = new ErrorCode(1_055_100_005, "外籍身份证号已存在");
+    ErrorCode EMPLOYEE_PASSPORT_NO_DUPLICATE = new ErrorCode(1_055_100_006, "护照号已存在");
+    ErrorCode EMPLOYEE_ACCOUNT_ALREADY_BOUND = new ErrorCode(1_055_100_007, "员工已绑定系统账号");
+    ErrorCode EMPLOYEE_USER_ALREADY_BOUND = new ErrorCode(1_055_100_008, "系统账号已被其他员工绑定");
+    ErrorCode EMPLOYEE_USER_DISABLED = new ErrorCode(1_055_100_009, "无法绑定已停用的系统账号");
+    ErrorCode EMPLOYEE_ASSIGN_MANAGER_DENIED = new ErrorCode(1_055_100_010, "无权指定该现场经理");
+
+    // ========== 中方档案 1-055-105-000 ==========
+    ErrorCode CN_PROFILE_NOT_EXISTS = new ErrorCode(1_055_105_000, "中方档案不存在");
+    ErrorCode CN_PROFILE_NATIONALITY_INVALID = new ErrorCode(1_055_105_001, "仅中国籍员工可维护中方档案");
+    ErrorCode CN_PROFILE_ATTRIBUTE_INVALID = new ErrorCode(1_055_105_002, "人员属性不在有效字典范围内");
+    ErrorCode CN_PROFILE_ENTERPRISE_NAME_REQUIRED = new ErrorCode(1_055_105_003, "当前人员属性必须填写企业名称");
+    ErrorCode CN_PROFILE_REPORTED_CAMP_REQUIRED = new ErrorCode(1_055_105_004, "在项目所在国时必须填写上报营地");
+
+    // ========== 签证许可 1-055-110-000 ==========
+    ErrorCode VISA_PERMIT_NOT_EXISTS = new ErrorCode(1_055_110_000, "签证许可不存在");
+    ErrorCode VISA_PERMIT_CURRENT_DUPLICATE = new ErrorCode(1_055_110_001, "同一员工同类证件只能有一条当前生效记录");
+
+    // ========== 导入 1-055-115-000 ==========
+    ErrorCode IMPORT_FILE_TOO_LARGE = new ErrorCode(1_055_115_000, "导入文件不能超过 5 MB");
+    ErrorCode IMPORT_ROW_LIMIT_EXCEEDED = new ErrorCode(1_055_115_001, "导入行数不能超过 5000 行");
+    ErrorCode IMPORT_NATURAL_KEY_DUPLICATE = new ErrorCode(1_055_115_002, "导入文件存在重复自然键");
+    ErrorCode IMPORT_IDENTITY_LOCKED = new ErrorCode(1_055_115_003, "导入不能覆盖已有静态身份信息");
+    ErrorCode IMPORT_CONCURRENT_MODIFICATION = new ErrorCode(1_055_115_004, "员工或中方档案已变更，请重新预检");
+    ErrorCode IMPORT_CONFLICT_UNRESOLVED = new ErrorCode(1_055_115_005, "导入存在未解决的冲突，请重新预检");
+
+}
