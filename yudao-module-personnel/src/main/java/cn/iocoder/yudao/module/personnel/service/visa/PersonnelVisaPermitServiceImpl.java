@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.personnel.service.visa;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
@@ -51,6 +53,7 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
     @Resource private PersonnelEmployeeMapper employeeMapper;
     @Resource private PersonnelAccessGuard accessGuard;
     @Resource private AdminUserApi adminUserApi;
+    @Resource private PermissionCommonApi permissionApi;
     @Resource private NotifyMessageSendApi notifyMessageSendApi;
     @Resource private PlatformTransactionManager transactionManager;
 
@@ -200,6 +203,10 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
             }
         }
         Set<Long> hrIds = adminUserApi.getActiveUserIdsByRoleCode("personnel_hr");
+        Map<Long, DeptDataPermissionRespDTO> hrScopes = new LinkedHashMap<>();
+        for (Long hrId : hrIds) {
+            hrScopes.put(hrId, permissionApi.getDeptDataPermission(hrId));
+        }
         int sentOk = 0;
         int failed = 0;
         int alerts = 0;
@@ -207,7 +214,7 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
         for (PersonnelEmployeeVisaPermitDO permit : permits) {
             try {
                 ExpiryAlertResult result = transaction.execute(ignored -> notifyExpiringPermit(
-                        permit.getId(), employees.get(permit.getEmployeeId()), hrIds, today));
+                        permit.getId(), employees.get(permit.getEmployeeId()), hrScopes, today));
                 sentOk += result.sentOk();
                 failed += result.failed();
                 alerts += result.alerts();
@@ -220,23 +227,28 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
     }
 
     private ExpiryAlertResult notifyExpiringPermit(Long permitId, PersonnelEmployeeDO employee,
-                                                  Set<Long> hrIds, LocalDate today) {
+                                                  Map<Long, DeptDataPermissionRespDTO> hrScopes, LocalDate today) {
         // Hold the row lock through sending so overlapping scans recheck the committed threshold.
         PersonnelEmployeeVisaPermitDO permit = permitMapper.selectOne(new LambdaQueryWrapperX<PersonnelEmployeeVisaPermitDO>()
                 .eq(PersonnelEmployeeVisaPermitDO::getId, permitId)
                 .eq(PersonnelEmployeeVisaPermitDO::getIsCurrent, true)
                 .last("FOR UPDATE"));
         if (permit == null || permit.getExpiryDate() == null || !DATE_DRIVEN_STATUSES.contains(permit.getProcessStatus())) {
-            return new ExpiryAlertResult(0, 0, 0, 0, hrIds.isEmpty());
+            return new ExpiryAlertResult(0, 0, 0, 0, hrScopes.isEmpty());
         }
         long days = ChronoUnit.DAYS.between(today, permit.getExpiryDate());
         Integer threshold = threshold(days);
         if (threshold == null || permit.getLastAlertThreshold() != null && threshold >= permit.getLastAlertThreshold()) {
-            return new ExpiryAlertResult(0, 0, 0, 0, hrIds.isEmpty());
+            return new ExpiryAlertResult(0, 0, 0, 0, hrScopes.isEmpty());
         }
         int sentOk = 0;
         int failed = 0;
-        Set<Long> recipients = new LinkedHashSet<>(hrIds);
+        Set<Long> recipients = new LinkedHashSet<>();
+        hrScopes.forEach((userId, scope) -> {
+            if (scope != null && (Boolean.TRUE.equals(scope.getAll()) || scope.getDeptIds().contains(employee.getDeptId()))) {
+                recipients.add(userId);
+            }
+        });
         if (employee.getSiteManagerUserId() != null) {
             try {
                 AdminUserRespDTO manager = adminUserApi.getUser(employee.getSiteManagerUserId());
@@ -276,7 +288,7 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
                     .eq(PersonnelEmployeeVisaPermitDO::getId, permit.getId())
                     .set(PersonnelEmployeeVisaPermitDO::getLastAlertThreshold, threshold));
         }
-        return new ExpiryAlertResult(0, sentOk, failed, sentOk > 0 ? 1 : 0, hrIds.isEmpty());
+        return new ExpiryAlertResult(0, sentOk, failed, sentOk > 0 ? 1 : 0, hrScopes.isEmpty());
     }
 
     private static final List<String> DATE_DRIVEN_STATUSES =
