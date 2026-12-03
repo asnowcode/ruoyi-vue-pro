@@ -654,6 +654,35 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void cnImportClearsNullableProfileFieldsWithoutChangingId() throws Exception {
+        var data = cn("张三", "CN1");
+        List<String> optionalHeaders = List.of(CN.get(1), CN.get(11), CN.get(12), CN.get(13),
+                CN.get(16), CN.get(17), CN.get(18), CN.get(20), CN.get(21));
+        optionalHeaders.forEach(header -> data.put(header, "Previously filled"));
+        data.put("出国日期", "2026-01-02");
+        assertTrue(commit(file(CN, 6, List.of(data)), "CNPC_CN_REPORT").isSuccess());
+        var before = profileMapper.selectList().getFirst();
+        assertEquals("Previously filled", before.getEnterpriseName());
+        assertEquals(LocalDate.of(2026, 1, 2), before.getDepartureAbroadDate());
+        optionalHeaders.forEach(data::remove);
+        data.remove("出国日期");
+        assertTrue(commit(file(CN, 6, List.of(data)), "CNPC_CN_REPORT").isSuccess());
+        var after = profileMapper.selectList().getFirst();
+        assertEquals(before.getId(), after.getId());
+        assertAll(
+                () -> assertNull(after.getEnterpriseName()),
+                () -> assertNull(after.getReportedCampName()),
+                () -> assertNull(after.getHostCountryRegion()),
+                () -> assertNull(after.getHostCountryCity()),
+                () -> assertNull(after.getDomesticProvince()),
+                () -> assertNull(after.getDomesticAddress()),
+                () -> assertNull(after.getHrAffiliatedUnit()),
+                () -> assertNull(after.getRotationCycle()),
+                () -> assertNull(after.getDepartureAbroadDate()),
+                () -> assertNull(after.getRemarks()));
+    }
+
+    @Test
     void timestampStringsSurviveJsonRoundTripAndProfileUpsertKeepsId() throws Exception {
         var file = file(CN, 6, List.of(cn("张三", "CN1")));
         assertTrue(commit(file, "CNPC_CN_REPORT").isSuccess());

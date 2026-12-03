@@ -28,7 +28,6 @@ import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserSyncOrgReqDTO;
 import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
-import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import jakarta.annotation.Resource;
 import jakarta.validation.Validator;
 import lombok.Data;
@@ -60,9 +59,6 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     private static final List<String> IDENTITY_FIELDS = List.of("chineseName", "englishName", "chinaIdNo",
             "localIdNo", "sex", "birthDate", "bloodType");
     private static final List<String> KEY_FIELDS = List.of("employeeNo", "chinaIdNo", "passportNo", "localIdNo");
-    private static final List<String> PROFILE_NULLABLE_FIELDS = List.of("enterpriseName", "hrAffiliatedUnit",
-            "reportedCampName", "hostCountryRegion", "hostCountryCity", "departureAbroadDate", "rotationCycle",
-            "domesticProvince", "domesticAddress", "remarks");
 
     @Resource private PersonnelEmployeeMapper employeeMapper;
     @Resource private PersonnelEmployeeCnProfileMapper profileMapper;
@@ -315,11 +311,6 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 @Override
                 public void doAfterAllAnalysed(AnalysisContext context) {
                 }
-
-                @Override
-                public void onException(Exception exception, AnalysisContext context) throws Exception {
-                    throw exception;
-                }
             }).autoCloseStream(false).headRowNumber(0).sheet().doRead();
         } catch (ServiceException ex) {
             throw ex;
@@ -346,6 +337,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 ValidationUtils.validate(validator, BeanUtils.toBean(employee, PersonnelEmployeeCreateReqVO.class));
                 if (row.getProfile() != null) {
                     PersonnelCnProfileSaveReqVO vo = BeanUtils.toBean(row.getProfile(), PersonnelCnProfileSaveReqVO.class);
+                    // shortcut: placeholder only satisfies @NotNull, use the real ID if preview adds employee-level validation.
                     vo.setEmployeeId(1L);
                     ValidationUtils.validate(validator, vo);
                     profileService.validateProfile(row.getProfile());
@@ -432,6 +424,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         if (id == null || id.length() != 18) {
             return;
         }
+        // Hutool also rejects invalid birth dates; legacy imports must retain the 出生年月 fallback.
         int[] weights = {7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2};
         int sum = 0;
         if (id.matches("[0-9]{17}[0-9X]")) {
@@ -490,13 +483,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 profileMapper.insert(profile);
             } else {
                 profile.setId(old.getId());
-                UpdateWrapper<PersonnelEmployeeCnProfileDO> wrapper = new UpdateWrapper<PersonnelEmployeeCnProfileDO>().eq("id", old.getId());
-                for (String field : PROFILE_NULLABLE_FIELDS) {
-                    if (ReflectUtil.getFieldValue(profile, field) == null) {
-                        wrapper.set(StrUtil.toUnderlineCase(field), null);
-                    }
-                }
-                profileMapper.update(profile, wrapper);
+                profileMapper.updateClearingNullableFields(profile);
             }
         } else if (target != null && employee.getLivingCamp() != null && "Chinese".equals(employee.getNationality())) {
             PersonnelEmployeeCnProfileDO profile = data.profiles.get(target.getId());

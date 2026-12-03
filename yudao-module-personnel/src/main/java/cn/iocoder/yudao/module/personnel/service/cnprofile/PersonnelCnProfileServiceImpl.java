@@ -14,7 +14,6 @@ import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMap
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
 import cn.iocoder.yudao.module.personnel.util.PersonnelSensitiveFieldUtils;
 import cn.iocoder.yudao.module.system.api.dict.DictDataApi;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.mzt.logapi.starter.annotation.LogRecord;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletResponse;
@@ -73,18 +72,7 @@ public class PersonnelCnProfileServiceImpl implements PersonnelCnProfileService 
             profile.setDomesticPhone(PersonnelSensitiveFieldUtils.keepStoredIfMasked(
                     profile.getDomesticPhone(), old.getDomesticPhone()));
             profile.setId(old.getId());
-            profileMapper.update(profile, new LambdaUpdateWrapper<PersonnelEmployeeCnProfileDO>()
-                    .eq(PersonnelEmployeeCnProfileDO::getId, old.getId())
-                    .set(profile.getEnterpriseName() == null, PersonnelEmployeeCnProfileDO::getEnterpriseName, null)
-                    .set(profile.getHrAffiliatedUnit() == null, PersonnelEmployeeCnProfileDO::getHrAffiliatedUnit, null)
-                    .set(profile.getRotationCycle() == null, PersonnelEmployeeCnProfileDO::getRotationCycle, null)
-                    .set(profile.getReportedCampName() == null, PersonnelEmployeeCnProfileDO::getReportedCampName, null)
-                    .set(profile.getHostCountryRegion() == null, PersonnelEmployeeCnProfileDO::getHostCountryRegion, null)
-                    .set(profile.getHostCountryCity() == null, PersonnelEmployeeCnProfileDO::getHostCountryCity, null)
-                    .set(profile.getDepartureAbroadDate() == null, PersonnelEmployeeCnProfileDO::getDepartureAbroadDate, null)
-                    .set(profile.getDomesticProvince() == null, PersonnelEmployeeCnProfileDO::getDomesticProvince, null)
-                    .set(profile.getDomesticAddress() == null, PersonnelEmployeeCnProfileDO::getDomesticAddress, null)
-                    .set(profile.getRemarks() == null, PersonnelEmployeeCnProfileDO::getRemarks, null));
+            profileMapper.updateClearingNullableFields(profile);
         }
     }
 
