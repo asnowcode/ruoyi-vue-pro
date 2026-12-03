@@ -137,7 +137,7 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
             req.setProcessStatus(state);
         }
         Long target = service.createVisaPermit(req);
-        assertCode(1_055_110_003, () -> service.promoteVisaPermit(target));
+        assertCode(VISA_PERMIT_CURRENT_INVALID.getCode(), () -> service.promoteVisaPermit(target));
         assertTrue(permitMapper.selectById(current).getIsCurrent());
         assertFalse(permitMapper.selectById(target).getIsCurrent());
     }
@@ -158,7 +158,7 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
         Long id = service.createVisaPermit(request(employee().getId(), "WORK_PERMIT", 7, true));
         PersonnelVisaPermitSaveReqVO req = BeanUtils.toBean(permitMapper.selectById(id), PersonnelVisaPermitSaveReqVO.class);
         req.setProcessStatus(state);
-        assertCode(1_055_110_003, () -> service.updateVisaPermit(req));
+        assertCode(VISA_PERMIT_CURRENT_INVALID.getCode(), () -> service.updateVisaPermit(req));
         assertEquals("EXPIRING", permitMapper.selectById(id).getProcessStatus());
     }
 
@@ -166,7 +166,7 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
     void createCurrentPermitRequiresExpiryDate() {
         PersonnelVisaPermitSaveReqVO req = request(employee().getId(), "WORK_PERMIT", 7, true);
         req.setExpiryDate(null);
-        assertCode(1_055_110_003, () -> service.createVisaPermit(req));
+        assertCode(VISA_PERMIT_CURRENT_INVALID.getCode(), () -> service.createVisaPermit(req));
         assertTrue(permitMapper.selectList().isEmpty());
     }
 
@@ -211,7 +211,7 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
         service.scanAndNotifyExpiringPermits();
         assertEquals(0, permitMapper.selectById(id).getLastAlertThreshold());
         req.setExpiryDate(null);
-        assertCode(1_055_110_003, () -> service.updateVisaPermit(req));
+        assertCode(VISA_PERMIT_CURRENT_INVALID.getCode(), () -> service.updateVisaPermit(req));
         assertEquals(today().minusDays(1), permitMapper.selectById(id).getExpiryDate());
         assertEquals(0, permitMapper.selectById(id).getLastAlertThreshold());
     }

@@ -65,6 +65,7 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
         assertNoOtherCurrent(permit);
         if (Boolean.TRUE.equals(permit.getIsCurrent())) {
             permit.setProcessStatus(status(permit.getExpiryDate(), LocalDate.now(ZONE)));
+            assertAlertEligible(permit);
         }
         permitMapper.insert(permit);
         return permit.getId();
@@ -79,10 +80,14 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
             throw exception(VISA_PERMIT_EMPLOYEE_IMMUTABLE);
         }
         PersonnelEmployeeVisaPermitDO update = BeanUtils.toBean(reqVO, PersonnelEmployeeVisaPermitDO.class);
+        update.setIsCurrent(old.getIsCurrent());
         assertNoOtherCurrent(update);
-        boolean resetAlert = !Objects.equals(old.getExpiryDate(), update.getExpiryDate())
-                || !Boolean.TRUE.equals(old.getIsCurrent()) && Boolean.TRUE.equals(update.getIsCurrent());
-        if (resetAlert && DATE_DRIVEN_STATUSES.contains(update.getProcessStatus())) {
+        if (Boolean.TRUE.equals(update.getIsCurrent())) {
+            assertAlertEligible(update);
+        }
+        boolean resetAlert = !Objects.equals(old.getExpiryDate(), update.getExpiryDate());
+        if ((resetAlert || Boolean.TRUE.equals(update.getIsCurrent()))
+                && DATE_DRIVEN_STATUSES.contains(update.getProcessStatus())) {
             update.setProcessStatus(status(update.getExpiryDate(), LocalDate.now(ZONE)));
         }
         permitMapper.update(update, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
@@ -106,6 +111,7 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
     @DataPermission(enable = false)
     public void promoteVisaPermit(Long id) {
         PersonnelEmployeeVisaPermitDO permit = loadForWrite(id);
+        assertAlertEligible(permit);
         permitMapper.update(null, Wrappers.<PersonnelEmployeeVisaPermitDO>lambdaUpdate()
                 .eq(PersonnelEmployeeVisaPermitDO::getEmployeeId, permit.getEmployeeId())
                 .eq(PersonnelEmployeeVisaPermitDO::getPermitCategory, permit.getPermitCategory())
@@ -276,6 +282,12 @@ public class PersonnelVisaPermitServiceImpl implements PersonnelVisaPermitServic
 
     private static final List<String> DATE_DRIVEN_STATUSES =
             List.of(VALID.getStatus(), EXPIRING.getStatus(), EXPIRED.getStatus());
+
+    private static void assertAlertEligible(PersonnelEmployeeVisaPermitDO permit) {
+        if (permit.getExpiryDate() == null || !DATE_DRIVEN_STATUSES.contains(permit.getProcessStatus())) {
+            throw exception(VISA_PERMIT_CURRENT_INVALID);
+        }
+    }
 
     private static String status(LocalDate expiryDate, LocalDate today) {
         if (expiryDate == null) {
