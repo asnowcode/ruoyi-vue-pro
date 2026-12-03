@@ -305,6 +305,38 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         assertEquals(status, preview.getRows().getFirst().getStatus());
     }
 
+    @ParameterizedTest
+    @CsvSource({"ROSTER_GENERAL, false", "ROSTER_GENERAL, true", "CNPC_CN_REPORT, false", "CNPC_CN_REPORT, true"})
+    void ambiguousDepartmentIsInvalidEvenWithMatchedOrDefaultDepartment(String template, boolean existing) throws Exception {
+        if (existing) {
+            employee("Alice", "P1", "E1");
+        }
+        DeptDO first = new DeptDO();
+        first.setId(12L);
+        first.setName("一班");
+        DeptDO second = new DeptDO();
+        second.setId(13L);
+        second.setName("一班");
+        when(deptService.getDeptList(any(cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO.class)))
+                .thenReturn(List.of(first, second));
+        boolean cnReport = "CNPC_CN_REPORT".equals(template);
+        List<String> headers = new ArrayList<>(cnReport ? CN : ROSTER_1);
+        String deptHeader = cnReport ? "*部门名称" : "Department";
+        if (!cnReport) {
+            headers.add(deptHeader);
+        }
+        var data = cnReport ? cn("张三", "P1") : roster("Alice", "P1");
+        data.put(deptHeader, "一班");
+        var file = file(headers, 1, List.of(data));
+        var preview = service.previewImport(file, template, 99L);
+        assertEquals("INVALID", preview.getRows().getFirst().getStatus());
+        assertEquals("部门名称不唯一", preview.getRows().getFirst().getReason());
+        var result = service.commitImport(file, template, 99L, payload(preview));
+        assertFalse(result.isSuccess());
+        assertEquals("部门名称不唯一", result.getConflicts().getFirst().getReason());
+        assertEquals(existing ? 1L : 0L, employeeMapper.selectCount());
+    }
+
     @Test
     void departmentFallsBackAndAttributeUsesExistingValidation() throws Exception {
         var data = cn("张三", "CN1");
