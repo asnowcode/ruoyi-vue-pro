@@ -39,6 +39,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -126,8 +127,8 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         data.put("Location", "Agadem");
         data.put("Living Camp", "Camp A");
         data.put("LivingCamp", "Camp A");
-        data.put("China I.D. No.", "11010519900101001x");
-        data.put("I.D. No.", "11010519900101001x");
+        data.put("China I.D. No.", "110105199001010010");
+        data.put("I.D. No.", "110105199001010010");
         data.put("Oversees Security Training", "Passed");
         data.put("Site Manager", "Manager text");
         data.put("Arrival Date of This Shift", "2026-3-4");
@@ -140,7 +141,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         PersonnelEmployeeDO employee = employeeMapper.selectList().getFirst();
         assertEquals("Chinese", employee.getNationality());
         assertEquals("P123", employee.getPassportNo());
-        assertEquals("11010519900101001X", employee.getChinaIdNo());
+        assertEquals("110105199001010010", employee.getChinaIdNo());
         assertNull(employee.getLocalIdNo());
         assertNull(employee.getEmployeeNo());
         assertEquals("Plant-A", employee.getPlant());
@@ -189,7 +190,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     @Test
     void nationalityCnHeaderDirtyColumnsAndIdBirthDateAreAdapted() throws Exception {
         var data = cn("张三", "CN1");
-        data.put("*身份证号码", "11010519900115001X");
+        data.put("*身份证号码", "110105199001150013");
         data.put("出生年月", "1990-01");
         var file = file(CN, 6, List.of(data));
         var preview = service.previewImport(file, "CNPC_CN_REPORT", null);
@@ -212,14 +213,53 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     @Test
     void conflictingBirthMonthIsInvalidAndImpossibleIdFallsBack() throws Exception {
         var data = cn("张三", "CN1");
-        data.put("*身份证号码", "11010519900115001X");
+        data.put("*身份证号码", "110105199001150013");
         data.put("出生年月", "1991-02");
         var invalid = service.previewImport(file(CN, 6, List.of(data)), "CNPC_CN_REPORT", 12L);
         assertEquals("INVALID", invalid.getRows().getFirst().getStatus());
-        data.put("*身份证号码", "11010519901345001X");
+        data.put("*身份证号码", "110105199013450013");
         var file = file(CN, 6, List.of(data));
         assertTrue(commit(file, "CNPC_CN_REPORT").isSuccess());
         assertEquals(LocalDate.of(1991, 2, 1), employeeMapper.selectList().getFirst().getBirthDate());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ROSTER_GENERAL", "CNPC_CN_REPORT"})
+    void numericChinaIdCorruptionIsInvalidAndTextReimportCreatesOnlyOneEmployee(String template) throws Exception {
+        boolean cnReport = "CNPC_CN_REPORT".equals(template);
+        List<String> headers = cnReport ? CN : ROSTER_1;
+        Map<String, Object> data = new HashMap<>(cnReport ? cn("张三", null) : roster("Alice", null));
+        data.put("Nationality", "Chinese");
+        String idHeader = cnReport ? "*身份证号码" : "China I.D. No.";
+        data.put(idHeader, 110101199001011234.0);
+        var numeric = file(headers, 1, List.of(data));
+        var preview = service.previewImport(numeric, template, 12L);
+        var row = preview.getRows().getFirst();
+        assertEquals("INVALID", row.getStatus());
+        assertTrue(row.getReason().contains("校验码"));
+        assertTrue(row.getReason().contains("数字"));
+        var result = service.commitImport(numeric, template, 12L, payload(preview));
+        assertFalse(result.isSuccess());
+        assertEquals(row.getReason(), result.getConflicts().getFirst().getReason());
+        assertEquals(0L, employeeMapper.selectCount());
+        data.put(idHeader, "110101199001011237");
+        var text = file(headers, 1, List.of(data));
+        assertTrue(commit(text, template).isSuccess());
+        assertTrue(commit(text, template).isSuccess());
+        assertEquals(1L, employeeMapper.selectCount());
+        assertEquals("110101199001011237", employeeMapper.selectList().getFirst().getChinaIdNo());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"110101199001011237, CREATE", "11010519491231002x, CREATE",
+            "110101199001011234, INVALID", "110101199001011000, INVALID",
+            "11010119900101123A, INVALID", "110105491231002, CREATE", "LEGACY-ID, CREATE"})
+    void chinaIdChecksumAcceptsValidIdsAndKeepsLegacyValues(String id, String status) throws Exception {
+        var data = roster("Alice", "P1");
+        data.put("Nationality", "Chinese");
+        data.put("China I.D. No.", id);
+        var preview = service.previewImport(file(ROSTER_1, 1, List.of(data)), "ROSTER_GENERAL", 12L);
+        assertEquals(status, preview.getRows().getFirst().getStatus());
     }
 
     @Test
@@ -690,7 +730,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         return row;
     }
 
-    private MockMultipartFile file(List<String> headers, int headerRow, List<Map<String, String>> rows) throws Exception {
+    private MockMultipartFile file(List<String> headers, int headerRow, List<? extends Map<String, ?>> rows) throws Exception {
         try (var workbook = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream()) {
             var sheet = workbook.createSheet("Sheet1");
             var header = sheet.createRow(headerRow - 1);
@@ -700,9 +740,11 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
             for (int r = 0; r < rows.size(); r++) {
                 var row = sheet.createRow(headerRow + r);
                 for (int c = 0; c < headers.size(); c++) {
-                    String value = headers == CN && c >= 22 ? "DIRTY" : rows.get(r).get(headers.get(c));
-                    if (value != null) {
-                        row.createCell(c).setCellValue(value);
+                    Object value = headers == CN && c >= 22 ? "DIRTY" : rows.get(r).get(headers.get(c));
+                    if (value instanceof Number number) {
+                        row.createCell(c).setCellValue(number.doubleValue());
+                    } else if (value != null) {
+                        row.createCell(c).setCellValue(value.toString());
                     }
                 }
             }
