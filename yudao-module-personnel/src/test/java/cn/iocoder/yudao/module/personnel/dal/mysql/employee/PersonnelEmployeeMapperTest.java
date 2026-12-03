@@ -86,9 +86,12 @@ class PersonnelEmployeeMapperTest extends BaseDbUnitTest {
         assertTrue(profile.getId() > 9_007_199_254_740_991L);
         var rows = employeeMapper.selectCnReport();
         assertEquals(1, rows.size());
-        assertEquals(employee.getId(), rows.getFirst().get("employee_id"));
-        assertEquals("Test", rows.getFirst().get("english_name"));
-        assertEquals("EXPERT", rows.getFirst().get("personnel_attribute"));
+        assertEquals(employee.getId(), rows.getFirst().getEmployeeId());
+        assertEquals("Test", rows.getFirst().getEnglishName());
+        assertEquals("EXPERT", rows.getFirst().getPersonnelAttribute());
+        assertEquals(employee.getBirthDate(), rows.getFirst().getBirthDate());
+        assertNull(rows.getFirst().getChinaIdNo());
+        assertNull(rows.getFirst().getReportedCampName());
         TenantContextHolder.setTenantId(2L);
         assertTrue(employeeMapper.selectCnReport().isEmpty());
         TenantContextHolder.setTenantId(1L);
