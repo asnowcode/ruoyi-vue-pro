@@ -235,7 +235,8 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             for (Long roleId : reqVO.getRoleIds()) {
                 RoleRespDTO role = roleApi.getRole(roleId);
                 if (role == null || !CommonStatusEnum.ENABLE.getStatus().equals(role.getStatus())
-                        || RoleCodeEnum.isSuperAdmin(role.getCode())) {
+                        || java.util.Arrays.stream(RoleCodeEnum.values())
+                                .anyMatch(adminRole -> adminRole.getCode().equals(role.getCode()))) {
                     throw exception(EMPLOYEE_ACCOUNT_ROLE_INVALID);
                 }
             }
