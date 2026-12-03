@@ -19,6 +19,12 @@ public interface ErrorCodeConstants {
     ErrorCode EMPLOYEE_USER_DISABLED = new ErrorCode(1_055_100_009, "无法绑定已停用的系统账号");
     ErrorCode EMPLOYEE_ASSIGN_MANAGER_DENIED = new ErrorCode(1_055_100_010, "无权指定该现场经理");
 
+    ErrorCode EMPLOYEE_ACCOUNT_ROLE_INVALID = new ErrorCode(1_055_100_011, "账号角色不存在、已停用或为内置管理员");
+    ErrorCode EMPLOYEE_NATURAL_KEY_TOO_LONG = new ErrorCode(1_055_100_012, "规范化后的员工编号或证件号码超出长度限制");
+
+    ErrorCode EMPLOYEE_ACCOUNT_ROLE_ASSIGN_DENIED = new ErrorCode(1_055_100_013, "开通账号并分配角色需要系统角色分配权限");
+    ErrorCode EMPLOYEE_ID_NO_MASKED = new ErrorCode(1_055_100_014, "身份证号不能提交脱敏值");
+
     // ========== 中方档案 1-055-105-000 ==========
     ErrorCode CN_PROFILE_NATIONALITY_INVALID = new ErrorCode(1_055_105_001, "仅中国籍员工可维护中方档案");
     ErrorCode CN_PROFILE_ATTRIBUTE_INVALID = new ErrorCode(1_055_105_002, "人员属性不在有效字典范围内");
