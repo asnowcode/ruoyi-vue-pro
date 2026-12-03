@@ -23,6 +23,8 @@ import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
 import cn.iocoder.yudao.module.personnel.util.PersonnelCodeNormalizeUtils;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dict.DictDataApi;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserSyncOrgReqDTO;
 import cn.iocoder.yudao.module.system.controller.admin.dept.vo.dept.DeptListReqVO;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
@@ -66,6 +68,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     @Resource private PersonnelCnProfileService profileService;
     @Resource private DeptService deptService;
     @Resource private DeptApi deptApi;
+    @Resource private AdminUserApi adminUserApi;
     @Resource private DictDataApi dictDataApi;
     @Resource private ConfigApi configApi;
     @Resource private Validator validator;
@@ -177,6 +180,13 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 conflict(response, row, IMPORT_IDENTITY_LOCKED.getMsg());
                 continue;
             }
+            row.getEmployee().setDeptId(row.getResolvedDeptId() != null ? row.getResolvedDeptId()
+                    : target != null ? target.getDeptId() : defaultDeptId);
+            if (row.getEmployee().getDeptId() == null) {
+                conflict(response, row, "部门未匹配且未指定默认部门");
+                continue;
+            }
+            deptApi.validateDeptList(List.of(row.getEmployee().getDeptId()));
             accessGuard.assertDepartmentScope(row.getEmployee().getDeptId());
             if (target != null) {
                 accessGuard.assertDepartmentScope(target.getDeptId());
@@ -219,7 +229,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     private List<ImportRow> parse(MultipartFile file, String templateType, Long defaultDeptId) throws IOException {
         if (file == null || file.isEmpty() || templateType == null
                 || !Set.of("ROSTER_GENERAL", "CNPC_CN_REPORT").contains(templateType)) {
-            throw exception(IMPORT_CONFLICT_UNRESOLVED);
+            throw exception(IMPORT_FILE_INVALID);
         }
         if (file.getSize() > 5 * 1024 * 1024) {
             throw exception(IMPORT_FILE_TOO_LARGE);
@@ -278,7 +288,10 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                         employee.setLocalIdNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getLocalIdNo()));
                         employee.setPlant(employee.getArea() == null ? null : (String) plants.get(employee.getArea()));
                         String deptName = value(cells, cn ? "*部门名称" : "Department", "Dept", "部门", "部门名称");
-                        employee.setDeptId(ambiguousDepts.contains(deptName) ? defaultDeptId : depts.getOrDefault(deptName, defaultDeptId));
+                        row.setResolvedDeptId(ambiguousDepts.contains(deptName) ? null : depts.get(deptName));
+                        match(row);
+                        employee.setDeptId(row.getResolvedDeptId() != null ? row.getResolvedDeptId()
+                                : row.getMatched() != null ? row.getMatched().getDeptId() : defaultDeptId);
                         if (employee.getDeptId() == null) {
                             throw new IllegalArgumentException("部门未匹配且未指定默认部门");
                         }
@@ -311,9 +324,13 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     throw exception;
                 }
             }).autoCloseStream(false).headRowNumber(0).sheet().doRead();
+        } catch (ServiceException ex) {
+            throw ex;
+        } catch (RuntimeException | IOException ex) {
+            throw exception(IMPORT_FILE_INVALID);
         }
         if (rows.isEmpty()) {
-            throw exception(IMPORT_CONFLICT_UNRESOLVED);
+            throw exception(IMPORT_FILE_INVALID);
         }
         Map<String, ImportRow> seen = new HashMap<>();
         for (ImportRow row : rows) {
@@ -395,11 +412,18 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         } else {
             employee.setId(target.getId());
             for (String field : IDENTITY_FIELDS) {
-                if (ReflectUtil.getFieldValue(target, field) != null) {
+                Object before = ReflectUtil.getFieldValue(target, field);
+                if (before != null && !("sex".equals(field) && Integer.valueOf(0).equals(before))) {
                     ReflectUtil.setFieldValue(employee, field, null);
                 }
             }
             employeeMapper.updateById(employee);
+            Integer sex = Integer.valueOf(0).equals(employee.getSex()) ? null : employee.getSex();
+            if (target.getUserId() != null && (!Objects.equals(target.getDeptId(), employee.getDeptId())
+                    || sex != null && !Objects.equals(target.getSex(), sex))) {
+                adminUserApi.syncUserDeptAndSex(new AdminUserSyncOrgReqDTO().setUserId(target.getUserId())
+                        .setDeptId(employee.getDeptId()).setSex(sex));
+            }
         }
         if (row.getProfile() != null) {
             PersonnelEmployeeCnProfileDO profile = row.getProfile();
@@ -441,7 +465,8 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         return IDENTITY_FIELDS.stream().anyMatch(field -> {
             Object before = ReflectUtil.getFieldValue(old, field);
             Object after = ReflectUtil.getFieldValue(incoming, field);
-            return before != null && after != null && !before.equals(after);
+            return before != null && after != null && !before.equals(after)
+                    && !("sex".equals(field) && (Integer.valueOf(0).equals(before) || Integer.valueOf(0).equals(after)));
         });
     }
 
@@ -482,6 +507,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         private PersonnelEmployeeDO employee;
         private PersonnelEmployeeCnProfileDO profile;
         private PersonnelEmployeeDO matched;
+        private Long resolvedDeptId;
         private boolean skip;
     }
 }
