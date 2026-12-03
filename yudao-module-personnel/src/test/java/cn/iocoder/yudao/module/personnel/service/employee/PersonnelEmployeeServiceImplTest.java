@@ -816,6 +816,77 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals("Test Employee", saved.getEnglishName());
     }
 
+    @Test
+    void siteManagerRoundTripsMaskedPhoneWithoutChangingStoredValue() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSiteManagerUserId(7L)
+                .setPhoneNo("13800000000").setDutyStatus("ON_DUTY"));
+        scope(Set.of(), true);
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:query-sensitive")).thenReturn(false);
+        var detail = maskedDetail(employee.getId());
+        assertEquals("13*******00", detail.get("phoneNo").asString());
+        PersonnelEmployeeSiteUpdateReqVO form = formFromDetail(detail, PersonnelEmployeeSiteUpdateReqVO.class);
+        form.setDutyStatus("OFF_DUTY");
+
+        service.siteUpdateEmployee(form);
+
+        PersonnelEmployeeDO saved = employeeMapper.selectById(employee.getId());
+        assertEquals("13800000000", saved.getPhoneNo());
+        assertEquals("OFF_DUTY", saved.getDutyStatus());
+    }
+
+    @Test
+    void hrRoundTripsMatchingPassportMasksWithoutCorruptionOrCollision() {
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:query-sensitive")).thenReturn(false);
+        for (String passport : List.of("AB123456", "AB999956")) {
+            PersonnelEmployeeDO employee = insertEmployee(12L);
+            employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId())
+                    .setPassportNo(passport).setPhoneNo("13800000000"));
+            var detail = maskedDetail(employee.getId());
+            assertEquals("AB****56", detail.get("passportNo").asString());
+            assertEquals("13*******00", detail.get("phoneNo").asString());
+            PersonnelEmployeeUpdateReqVO form = formFromDetail(detail, PersonnelEmployeeUpdateReqVO.class);
+            form.setCompany("SINOPEC");
+
+            service.updateEmployee(form);
+
+            PersonnelEmployeeDO saved = employeeMapper.selectById(employee.getId());
+            assertEquals(passport, saved.getPassportNo());
+            assertEquals("13800000000", saved.getPhoneNo());
+            assertEquals("SINOPEC", saved.getCompany());
+        }
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "   "})
+    void hrExplicitlyClearsSensitiveFullFormFields(String blank) {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId())
+                .setPassportNo("AB123456").setPhoneNo("13800000000"));
+        PersonnelEmployeeUpdateReqVO form = updateRequest(employeeMapper.selectById(employee.getId()));
+        form.setPassportNo(blank);
+        form.setPhoneNo(blank);
+
+        service.updateEmployee(form);
+
+        PersonnelEmployeeDO saved = employeeMapper.selectById(employee.getId());
+        assertNull(saved.getPassportNo());
+        assertNull(saved.getPhoneNo());
+    }
+
+    private tools.jackson.databind.JsonNode maskedDetail(Long id) {
+        ObjectMapper mapper = JsonMapper.builder()
+                .addModule(new YudaoJacksonAutoConfiguration().timestampSupportModuleBean()).build();
+        return mapper.readTree(mapper.writeValueAsString(
+                BeanUtils.toBean(service.getEmployee(id), PersonnelEmployeeDetailRespVO.class)));
+    }
+
+    private <T> T formFromDetail(tools.jackson.databind.JsonNode detail, Class<T> type) {
+        return JsonMapper.builder().disable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .build().treeToValue(detail, type);
+    }
+
     private PersonnelEmployeeCreateReqVO createRequest(Long deptId) {
         PersonnelEmployeeCreateReqVO req = new PersonnelEmployeeCreateReqVO();
         req.setDeptId(deptId);
