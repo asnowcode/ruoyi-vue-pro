@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.personnel.service.employee;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
 import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
@@ -421,6 +422,27 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         service.updateEmployee(update);
 
         assertNull(profileMapper.selectById(profile.getId()).getReportedCampName());
+    }
+
+    @Test
+    void campThatWasAlreadyEmptyDoesNotBlockUpdatesForInCountryProfile() {
+        PersonnelEmployeeDO employee = insertEmployee(12L);
+        employee.setSiteManagerUserId(7L);
+        employeeMapper.updateById(employee);
+        employeeMapper.update(new PersonnelEmployeeDO(), new LambdaUpdateWrapper<PersonnelEmployeeDO>()
+                .eq(PersonnelEmployeeDO::getId, employee.getId()).set(PersonnelEmployeeDO::getLivingCamp, null));
+        PersonnelEmployeeCnProfileDO profile = insertProfile(employee.getId());
+        PersonnelEmployeeUpdateReqVO update = updateRequest(employeeMapper.selectById(employee.getId()));
+        update.setRemarks("hr edit");
+
+        service.updateEmployee(update);
+        PersonnelEmployeeSiteUpdateReqVO site = new PersonnelEmployeeSiteUpdateReqVO();
+        site.setId(employee.getId());
+        site.setRemarks("site edit");
+        service.siteUpdateEmployee(site);
+
+        assertEquals("site edit", service.getEmployee(employee.getId()).getRemarks());
+        assertEquals("Camp A", profileMapper.selectById(profile.getId()).getReportedCampName());
     }
 
     @Test
