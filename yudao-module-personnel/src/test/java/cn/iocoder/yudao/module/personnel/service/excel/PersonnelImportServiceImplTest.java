@@ -106,6 +106,8 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
                 .thenReturn(List.of(new DictDataRespDTO().setValue("CNPC").setLabel("中石油"),
                         new DictDataRespDTO().setValue("NON_CNPC").setLabel("非中石油")));
         when(configApi.getConfigValueByKey("personnel.area.plant-mapping")).thenReturn("{\"Goumeri\":\"PLANT_1\"}");
+        when(dictDataApi.getDictDataList("personnel_area")).thenReturn(List.of(
+                new DictDataRespDTO().setValue("Goumeri"), new DictDataRespDTO().setValue("CustomArea")));
     }
 
     @AfterEach
@@ -156,6 +158,22 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         var file = file(ROSTER_1, 1, List.of(data));
         assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
         assertEquals("Nigerien", employeeMapper.selectList().getFirst().getNationality());
+    }
+
+    @ParameterizedTest
+    @CsvSource({" goumeri ,Goumeri,PLANT_1", " customarea ,CustomArea,"})
+    void importUsesDictionaryAreaBeforePlantDerivationOnCreateAndUpdate(String raw, String area, String plant) throws Exception {
+        var data = roster("Alice", "P1");
+        data.put("Area", raw);
+        var file = file(ROSTER_1, 1, List.of(data));
+        assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
+        var saved = employeeMapper.selectList().getFirst();
+        assertEquals(area, saved.getArea());
+        assertEquals(plant, saved.getPlant());
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(saved.getId()).setArea("OldArea"));
+        assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
+        assertEquals(area, employeeMapper.selectById(saved.getId()).getArea());
+        assertEquals(plant, employeeMapper.selectById(saved.getId()).getPlant());
     }
 
     @ParameterizedTest

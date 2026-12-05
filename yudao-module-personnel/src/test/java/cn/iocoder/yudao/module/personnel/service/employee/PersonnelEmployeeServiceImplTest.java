@@ -80,6 +80,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     @MockitoBean private PermissionCommonApi permissionApi;
     @MockitoBean private DeptApi deptApi;
     @MockitoBean private RoleApi roleApi;
+    @MockitoBean private cn.iocoder.yudao.module.system.api.dict.DictDataApi dictDataApi;
 
     @BeforeEach
     void setUp() {
@@ -105,6 +106,9 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         });
         cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils.init(dictionaries);
         cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils.clearCache();
+        when(dictDataApi.getDictDataList("personnel_area")).thenReturn(
+                List.of("Goumeri", "Sokor", "Faringa", "Koulele", "Dibeilla", "CustomArea").stream()
+                        .map(value -> new cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO().setValue(value)).toList());
     }
 
     @AfterEach
@@ -200,6 +204,28 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         req.setDutyStatus("STANDBY");
         assertEquals(expected, service.getEmployeePage(req).getList().stream().map(PersonnelEmployeeDO::getId).sorted().toList());
         assertEquals(5, expected.size());
+    }
+
+    @ParameterizedTest
+    @CsvSource({" goumeri ,Goumeri,PLANT_1", " sOKor ,Sokor,PLANT_1", " kOUlele ,Koulele,PLANT_2", " customarea ,CustomArea,"})
+    void areaWritesUseDictionaryValueBeforePlantDerivationAndFiltering(String raw, String area, String plant) {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        var req = createRequest(12L);
+        req.setArea(raw);
+        var saved = service.getEmployee(service.createEmployee(req));
+        assertEquals(area, saved.getArea());
+        assertEquals(plant, saved.getPlant());
+        var page = new PersonnelEmployeePageReqVO();
+        page.setArea(area);
+        assertEquals(1L, service.getEmployeePage(page).getTotal());
+        var record = service.getDeptSummary(12L).getRecords().getFirst();
+        assertEquals(area, record.getArea());
+        assertEquals(plant == null ? "UNASSIGNED" : plant, record.getPlant());
+        var update = updateRequest(saved);
+        update.setArea(" dIBEilla ");
+        service.updateEmployee(update);
+        assertEquals("Dibeilla", service.getEmployee(saved.getId()).getArea());
+        assertEquals("PLANT_2", service.getEmployee(saved.getId()).getPlant());
     }
 
     @ParameterizedTest
