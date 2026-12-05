@@ -45,6 +45,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelDeptSummaryRespVO.*;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -204,6 +208,135 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             return ids;
         });
         return employeeMapper.selectEmployeePage(reqVO, deptIds);
+    }
+
+    @Override
+    public PersonnelDeptSummaryRespVO getDeptSummary(Long deptId) {
+        accessGuard.assertDepartmentScope(deptId);
+        Map<Long, DeptRespDTO> departments = DataPermissionUtils.executeIgnore(() -> {
+            DeptRespDTO department = deptApi.getDept(deptId);
+            if (department == null) {
+                throw exception(cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.DEPT_NOT_FOUND);
+            }
+            Map<Long, DeptRespDTO> result = new LinkedHashMap<>();
+            result.put(deptId, department);
+            deptApi.getChildDeptList(deptId).forEach(child -> result.put(child.getId(), child));
+            return result;
+        });
+        PersonnelDeptSummaryRespVO result = new PersonnelDeptSummaryRespVO();
+        result.setDeptId(deptId);
+        result.setDeptName(departments.get(deptId).getName());
+        Map<Long, Long> teamIds = new HashMap<>();
+        Map<Long, String> paths = new HashMap<>();
+        String rootPath = getDeptPath(deptId);
+        for (DeptRespDTO department : departments.values()) {
+            DeptRespDTO team = department;
+            List<String> names = new ArrayList<>();
+            while (!Objects.equals(team.getId(), deptId)) {
+                names.addFirst(team.getName());
+                if (Objects.equals(team.getParentId(), deptId)) {
+                    break;
+                }
+                team = departments.get(team.getParentId());
+            }
+            teamIds.put(department.getId(), team.getId());
+            paths.put(department.getId(), rootPath + (names.isEmpty() ? "" : " / " + String.join(" / ", names)));
+        }
+        Map<String, Plant> plants = new LinkedHashMap<>();
+        Map<String, Area> areas = new HashMap<>();
+        Map<String, Team> teams = new HashMap<>();
+        Map<Long, TeamCompare> comparisons = new LinkedHashMap<>();
+        String mapping = configApi.getConfigValueByKey("personnel.area.plant-mapping");
+        Map<String, Object> areaPlants = StrUtil.isBlank(mapping) ? Map.of() : JsonUtils.parseMap(mapping);
+        for (PersonnelEmployeeDO employee : employeeMapper.selectActiveByDepartments(departments.keySet())) {
+            String areaName = StrUtil.blankToDefault(StrUtil.trimToNull(employee.getArea()), "未分配片区");
+            String plantId = StrUtil.trimToNull(employee.getPlant());
+            if (plantId == null) {
+                plantId = (String) areaPlants.get(areaName);
+            }
+            plantId = StrUtil.blankToDefault(plantId, "UNASSIGNED");
+            Long teamId = teamIds.get(employee.getDeptId());
+            String teamName = Objects.equals(teamId, deptId) ? "直属人员" : departments.get(teamId).getName();
+            Member member = BeanUtils.toBean(employee, Member.class);
+            member.setDeptName(result.getDeptName());
+            member.setTeamId(teamId);
+            member.setTeamName(teamName);
+            member.setDeptPath(paths.get(employee.getDeptId()));
+            member.setPlant(plantId);
+            member.setArea(areaName);
+            String duty = PersonnelCodeNormalizeUtils.normalizeDutyStatus(employee.getDutyStatus());
+            member.setDutyStatus("ON_DUTY".equals(duty) || "ON_LEAVE".equals(duty) ? duty : "STANDBY");
+            result.getRecords().add(member);
+            Plant plant = plants.computeIfAbsent(plantId, id -> {
+                Plant value = new Plant();
+                value.setPlantId(id);
+                value.setPlantLabel("PLANT_1".equals(id) ? "一厂" : "PLANT_2".equals(id) ? "二厂" : "未分配厂区");
+                result.getPlants().add(value);
+                return value;
+            });
+            String areaKey = plantId + "\0" + areaName;
+            Area area = areas.computeIfAbsent(areaKey, key -> {
+                Area value = new Area();
+                value.setPlantId(plant.getPlantId());
+                value.setPlantLabel(plant.getPlantLabel());
+                value.setArea(areaName);
+                plant.getAreas().add(value);
+                return value;
+            });
+            Team team = teams.computeIfAbsent(areaKey + "\0" + teamId, key -> {
+                Team value = new Team();
+                value.setTeamId(teamId);
+                value.setArea(areaName);
+                value.setTeamName(teamName);
+                area.getTeams().add(value);
+                return value;
+            });
+            team.getMembers().add(member);
+            TeamCompare comparison = comparisons.computeIfAbsent(teamId, id -> {
+                TeamCompare value = new TeamCompare();
+                value.setTeamId(id);
+                value.setTeamName(teamName);
+                result.getTeamCompare().add(value);
+                return value;
+            });
+            countMember(result.getGrandStats(), member);
+            countMember(plant.getStats(), member);
+            countMember(area.getStats(), member);
+            countMember(team.getStats(), member);
+            countMember(comparison.getTotal(), member);
+            if ("PLANT_1".equals(plantId)) {
+                countMember(comparison.getPlant1(), member);
+            } else if ("PLANT_2".equals(plantId)) {
+                countMember(comparison.getPlant2(), member);
+            }
+        }
+        return result;
+    }
+
+    private void countMember(Stats stats, Member member) {
+        if ("STANDBY".equals(member.getDutyStatus())) {
+            stats.setStandby(stats.getStandby() + 1);
+            return;
+        }
+        boolean duty = "ON_DUTY".equals(member.getDutyStatus());
+        switch (PersonnelCodeNormalizeUtils.normalizeNationalityBucket(member.getNationality())) {
+            case "Chinese" -> {
+                if (duty) stats.setDCn(stats.getDCn() + 1);
+                else stats.setVCn(stats.getVCn() + 1);
+            }
+            case "Nigerien" -> {
+                if (duty) stats.setDNi(stats.getDNi() + 1);
+                else stats.setVNi(stats.getVNi() + 1);
+            }
+            default -> {
+                if (duty) stats.setDIn(stats.getDIn() + 1);
+                else stats.setVIn(stats.getVIn() + 1);
+            }
+        }
+        stats.setDTot(stats.getDCn() + stats.getDNi() + stats.getDIn());
+        stats.setVTot(stats.getVCn() + stats.getVNi() + stats.getVIn());
+        stats.setAll(stats.getDTot() + stats.getVTot());
+        stats.setPct((int) Math.round(100.0 * stats.getDTot() / stats.getAll()));
     }
 
     @Override

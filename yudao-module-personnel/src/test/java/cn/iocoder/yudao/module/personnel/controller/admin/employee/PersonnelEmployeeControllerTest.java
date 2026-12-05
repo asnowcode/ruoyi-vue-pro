@@ -48,6 +48,16 @@ class PersonnelEmployeeControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void summaryUsesQueryPermissionAndReturnsServiceShape() throws Exception {
+        var summary = new cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelDeptSummaryRespVO();
+        when(service.getDeptSummary(12L)).thenReturn(summary);
+        assertEquals(summary, controller.getDeptSummary(12L).getData());
+        assertEquals("@ss.hasPermission('personnel:employee:query')",
+                PersonnelEmployeeController.class.getMethod("getDeptSummary", Long.class)
+                        .getAnnotation(PreAuthorize.class).value());
+    }
+
+    @Test
     void pageResolvesEachDistinctDepartmentOncePerRequest() {
         PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
         when(service.getEmployeePage(req)).thenReturn(new PageResult<>(List.of(

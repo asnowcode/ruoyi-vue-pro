@@ -122,6 +122,13 @@ public class PersonnelEmployeeController {
         return success(response);
     }
 
+    @GetMapping("/dept-summary")
+    @Operation(summary = "获得部门人员汇总")
+    @PreAuthorize("@ss.hasPermission('personnel:employee:query')")
+    public CommonResult<PersonnelDeptSummaryRespVO> getDeptSummary(@RequestParam("deptId") @Positive Long deptId) {
+        return success(employeeService.getDeptSummary(deptId));
+    }
+
     @GetMapping("/get")
     @Operation(summary = "获得员工脱敏详情")
     @PreAuthorize("@ss.hasPermission('personnel:employee:query')")

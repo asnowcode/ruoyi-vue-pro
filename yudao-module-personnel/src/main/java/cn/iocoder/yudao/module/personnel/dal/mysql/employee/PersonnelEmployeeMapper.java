@@ -37,6 +37,13 @@ public interface PersonnelEmployeeMapper extends BaseMapperX<PersonnelEmployeeDO
                 .orderByDesc(PersonnelEmployeeDO::getId));
     }
 
+    default List<PersonnelEmployeeDO> selectActiveByDepartments(Collection<Long> deptIds) {
+        return selectList(new LambdaQueryWrapperX<PersonnelEmployeeDO>()
+                .in(PersonnelEmployeeDO::getDeptId, deptIds)
+                .eq(PersonnelEmployeeDO::getEmploymentStatus, "ACTIVE")
+                .orderByAsc(PersonnelEmployeeDO::getId));
+    }
+
     default List<PersonnelEmployeeDO> selectListByNaturalKeys(Collection<String> employeeNos,
             Collection<String> chinaIdNos, Collection<String> passportNos, Collection<String> localIdNos) {
         if (CollUtil.isEmpty(employeeNos) && CollUtil.isEmpty(chinaIdNos)

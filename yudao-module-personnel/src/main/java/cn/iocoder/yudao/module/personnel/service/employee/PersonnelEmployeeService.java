@@ -28,6 +28,8 @@ public interface PersonnelEmployeeService {
 
     PageResult<PersonnelEmployeeDO> getEmployeePage(@Valid PersonnelEmployeePageReqVO reqVO);
 
+    PersonnelDeptSummaryRespVO getDeptSummary(@NotNull Long deptId);
+
     String getDeptPath(Long deptId);
 
     Long provisionSystemAccount(@Valid PersonnelProvisionAccountReqVO reqVO);
