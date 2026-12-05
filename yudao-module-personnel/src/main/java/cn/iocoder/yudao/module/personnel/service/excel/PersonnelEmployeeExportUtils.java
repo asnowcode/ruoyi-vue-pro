@@ -120,11 +120,11 @@ public final class PersonnelEmployeeExportUtils {
     }
 
     static String sheetName(String raw, Set<String> used) {
-        String base = raw.replaceAll("[\\[\\]:*?/\\\\\\p{Cntrl}]", "").trim().replaceAll("^'+|'+$", "").trim();
+        String base = raw.replaceAll("[\\[\\]:*?/\\\\\\p{Cntrl}]", "").replaceAll("^[\\s']+|[\\s']+$", "");
         if (base.isEmpty()) {
             base = "团队";
         }
-        String name = truncate(base, 31).replaceAll("'+$", "");
+        String name = truncate(base, 31).replaceAll("[\\s']+$", "");
         for (int index = 2; !used.add(name.toLowerCase(Locale.ROOT)); index++) {
             String suffix = " (" + index + ")";
             name = truncate(base, 31 - suffix.length()) + suffix;
