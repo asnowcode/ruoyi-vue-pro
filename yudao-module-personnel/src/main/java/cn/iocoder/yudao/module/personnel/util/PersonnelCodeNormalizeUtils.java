@@ -29,9 +29,9 @@ public final class PersonnelCodeNormalizeUtils {
         if (nationality == null) {
             return null;
         }
-        return switch (nationality.toUpperCase(Locale.ROOT)) {
+        return switch (Normalizer.normalize(nationality, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toUpperCase(Locale.ROOT)) {
             case "中国", "中方", "CHINA", "CN", "CHINESE" -> "Chinese";
-            case "尼日尔", "尼方", "NIGER", "NE", "NIGERIEN" -> "Nigerien";
+            case "尼日尔", "尼方", "NIGER", "NE", "NIGERIEN", "NIGERIENNE" -> "Nigerien";
             default -> nationality;
         };
     }
