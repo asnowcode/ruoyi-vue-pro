@@ -37,11 +37,12 @@ public interface PersonnelEmployeeMapper extends BaseMapperX<PersonnelEmployeeDO
                 .orderByDesc(PersonnelEmployeeDO::getId));
     }
 
-    default List<PersonnelEmployeeDO> selectActiveByDepartments(Collection<Long> deptIds) {
+    default List<PersonnelEmployeeDO> selectActiveByDepartments(Collection<Long> deptIds, Integer limit) {
         return selectList(new LambdaQueryWrapperX<PersonnelEmployeeDO>()
                 .in(PersonnelEmployeeDO::getDeptId, deptIds)
                 .eq(PersonnelEmployeeDO::getEmploymentStatus, "ACTIVE")
-                .orderByAsc(PersonnelEmployeeDO::getId));
+                .orderByAsc(PersonnelEmployeeDO::getId)
+                .last(limit != null, "LIMIT " + limit));
     }
 
     default List<PersonnelEmployeeDO> selectListByNaturalKeys(Collection<String> employeeNos,

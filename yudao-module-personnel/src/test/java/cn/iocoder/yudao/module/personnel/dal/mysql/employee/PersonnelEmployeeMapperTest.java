@@ -197,6 +197,24 @@ class PersonnelEmployeeMapperTest extends BaseDbUnitTest {
         assertEquals(0L, employeeMapper.selectEmployeePage(req, List.of(12L)).getTotal());
     }
 
+    @Test
+    void summaryQueryBoundsActiveRowsAndKeepsDepartmentTenantAndDeleteFilters() {
+        var first = insertEmployee(12L, "EMP1");
+        insertEmployee(13L, "EMP2");
+        var inactive = insertEmployee(12L, "EMP3");
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(inactive.getId()).setEmploymentStatus("DEMOBILIZED"));
+        var deleted = insertEmployee(12L, "EMP4");
+        employeeMapper.deleteById(deleted.getId());
+        insertEmployee(99L, "EMP5");
+        TenantContextHolder.setTenantId(2L);
+        insertEmployee(12L, "EMP6");
+        TenantContextHolder.setTenantId(1L);
+
+        assertEquals(List.of(first.getId()), employeeMapper.selectActiveByDepartments(List.of(12L, 13L), 1)
+                .stream().map(PersonnelEmployeeDO::getId).toList());
+        assertEquals(2, employeeMapper.selectActiveByDepartments(List.of(12L, 13L), null).size());
+    }
+
     private PersonnelEmployeeDO insertEmployee(Long deptId, String employeeNo) {
         PersonnelEmployeeDO employee = new PersonnelEmployeeDO();
         employee.setDeptId(deptId);

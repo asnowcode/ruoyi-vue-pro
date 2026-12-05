@@ -47,6 +47,35 @@ class PersonnelEmployeeControllerTest extends BaseMockitoUnitTest {
         assertEquals(allowed, expression.getValue(context, Boolean.class));
     }
 
+    @ParameterizedTest
+    @CsvSource({"exportSensitiveEmployees,false,false,false", "exportSensitiveEmployees,true,false,false",
+            "exportSensitiveEmployees,false,true,false", "exportSensitiveEmployees,true,true,true",
+            "exportEmployees,false,false,false", "exportEmployees,true,false,true",
+            "exportDeptSummary,false,false,false", "exportDeptSummary,true,false,true"})
+    void exportPermissionExpressionsRequireTheirOwnPermissions(String name, boolean export, boolean querySensitive, boolean allowed) {
+        var method = Arrays.stream(PersonnelEmployeeController.class.getDeclaredMethods())
+                .filter(candidate -> candidate.getName().equals(name)).findFirst().orElseThrow();
+        var security = mock(SecurityFrameworkService.class);
+        when(security.hasPermission(anyString())).thenAnswer(call ->
+                "personnel:employee:query-sensitive".equals(call.getArgument(0)) ? querySensitive : export);
+        var context = new StandardEvaluationContext();
+        context.setBeanResolver((evaluationContext, beanName) -> security);
+        assertEquals(allowed, new SpelExpressionParser().parseExpression(method.getAnnotation(PreAuthorize.class).value())
+                .getValue(context, Boolean.class));
+    }
+
+    @Test
+    void exportEndpointsDelegateTheirExactRequests() throws Exception {
+        var request = new PersonnelEmployeePageReqVO();
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        controller.exportEmployees(request, response);
+        controller.exportSensitiveEmployees(request, response);
+        controller.exportDeptSummary(12L, response);
+        verify(service).exportEmployees(request, response);
+        verify(service).exportSensitiveEmployees(request, response);
+        verify(service).exportDeptSummary(12L, response);
+    }
+
     @Test
     void summaryUsesQueryPermissionAndReturnsServiceShape() throws Exception {
         var summary = new cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelDeptSummaryRespVO();

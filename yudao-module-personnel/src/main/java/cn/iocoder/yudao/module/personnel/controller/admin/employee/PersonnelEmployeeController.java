@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.personnel.service.employee.PersonnelEmployeeServi
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -120,6 +121,30 @@ public class PersonnelEmployeeController {
         response.getList().forEach(employee -> employee.setDeptPath(
                 deptPaths.computeIfAbsent(employee.getDeptId(), employeeService::getDeptPath)));
         return success(response);
+    }
+
+    @GetMapping("/export-dept-summary")
+    @Operation(summary = "导出部门人员汇总及团队明细")
+    @PreAuthorize("@ss.hasPermission('personnel:employee:export-dept-summary')")
+    public void exportDeptSummary(@RequestParam("deptId") @Positive Long deptId,
+                                  HttpServletResponse response) throws IOException {
+        employeeService.exportDeptSummary(deptId, response);
+    }
+
+    @GetMapping("/export")
+    @Operation(summary = "导出脱敏人员花名册")
+    @PreAuthorize("@ss.hasPermission('personnel:employee:export')")
+    public void exportEmployees(@Valid PersonnelEmployeePageReqVO reqVO,
+                                HttpServletResponse response) throws IOException {
+        employeeService.exportEmployees(reqVO, response);
+    }
+
+    @GetMapping("/export-sensitive")
+    @Operation(summary = "导出全量明文人员花名册")
+    @PreAuthorize("@ss.hasPermission('personnel:employee:export-sensitive') and @ss.hasPermission('personnel:employee:query-sensitive')")
+    public void exportSensitiveEmployees(@Valid PersonnelEmployeePageReqVO reqVO,
+                                         HttpServletResponse response) throws IOException {
+        employeeService.exportSensitiveEmployees(reqVO, response);
     }
 
     @GetMapping("/dept-summary")

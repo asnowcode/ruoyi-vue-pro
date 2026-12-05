@@ -14,6 +14,10 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
 import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.*;
+import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelDeptSummaryRespVO.*;
+import cn.iocoder.yudao.module.personnel.service.excel.PersonnelEmployeeExportUtils;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.cnprofile.PersonnelEmployeeCnProfileDO;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.visa.PersonnelEmployeeVisaPermitDO;
@@ -48,7 +52,6 @@ import java.util.Objects;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelDeptSummaryRespVO.*;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -212,6 +215,10 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
 
     @Override
     public PersonnelDeptSummaryRespVO getDeptSummary(Long deptId) {
+        return getDeptSummary(deptId, null);
+    }
+
+    private PersonnelDeptSummaryRespVO getDeptSummary(Long deptId, Integer limit) {
         accessGuard.assertDepartmentScope(deptId);
         Map<Long, DeptRespDTO> departments = DataPermissionUtils.executeIgnore(() -> {
             DeptRespDTO department = deptApi.getDept(deptId);
@@ -248,7 +255,11 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         Map<Long, TeamCompare> comparisons = new LinkedHashMap<>();
         String mapping = configApi.getConfigValueByKey("personnel.area.plant-mapping");
         Map<String, Object> areaPlants = StrUtil.isBlank(mapping) ? Map.of() : JsonUtils.parseMap(mapping);
-        for (PersonnelEmployeeDO employee : employeeMapper.selectActiveByDepartments(departments.keySet())) {
+        List<PersonnelEmployeeDO> employees = employeeMapper.selectActiveByDepartments(departments.keySet(), limit);
+        if (limit != null && employees.size() > 10_000) {
+            throw exception(EMPLOYEE_EXPORT_LIMIT_EXCEEDED);
+        }
+        for (PersonnelEmployeeDO employee : employees) {
             String areaName = StrUtil.blankToDefault(StrUtil.trimToNull(employee.getArea()), "未分配片区");
             String plantId = StrUtil.trimToNull(employee.getPlant());
             if (plantId == null) {
@@ -311,6 +322,55 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             }
         }
         return result;
+    }
+
+    @Override
+    @LogRecord(type = PERSONNEL_EMPLOYEE_TYPE, subType = PERSONNEL_EMPLOYEE_EXPORT_DEPT_SUMMARY_SUB_TYPE,
+            bizNo = "{{#deptId}}", success = "导出部门人员汇总，部门编号：{{#deptId}}")
+    public void exportDeptSummary(Long deptId, HttpServletResponse response) throws IOException {
+        assertExportPermission("personnel:employee:export-dept-summary");
+        PersonnelEmployeeExportUtils.writeDeptSummary(
+                response, getDeptSummary(deptId, 10_001));
+    }
+
+    @Override
+    @LogRecord(type = PERSONNEL_EMPLOYEE_TYPE, subType = PERSONNEL_EMPLOYEE_EXPORT_SUB_TYPE,
+            bizNo = "0", success = "导出脱敏人员花名册")
+    public void exportEmployees(PersonnelEmployeePageReqVO reqVO, HttpServletResponse response) throws IOException {
+        assertExportPermission("personnel:employee:export");
+        exportRoster(reqVO, response, false);
+    }
+
+    @Override
+    @LogRecord(type = PERSONNEL_EMPLOYEE_TYPE, subType = PERSONNEL_EMPLOYEE_EXPORT_SENSITIVE_SUB_TYPE,
+            bizNo = "0", success = "导出全量明文人员花名册")
+    public void exportSensitiveEmployees(PersonnelEmployeePageReqVO reqVO, HttpServletResponse response) throws IOException {
+        assertExportPermission("personnel:employee:export-sensitive");
+        assertExportPermission("personnel:employee:query-sensitive");
+        exportRoster(reqVO, response, true);
+    }
+
+    private void assertExportPermission(String permission) {
+        if (!permissionApi.hasAnyPermissions(SecurityFrameworkUtils.getLoginUserId(), permission)) {
+            throw exception(EMPLOYEE_WRITE_ACCESS_DENIED);
+        }
+    }
+
+    private void exportRoster(PersonnelEmployeePageReqVO reqVO, HttpServletResponse response,
+                              boolean sensitive) throws IOException {
+        PersonnelEmployeePageReqVO exportReq = BeanUtils.toBean(reqVO, PersonnelEmployeePageReqVO.class);
+        exportReq.setPageNo(1);
+        exportReq.setPageSize(10_001);
+        PageResult<PersonnelEmployeeDO> page = getEmployeePage(exportReq);
+        if (page.getTotal() > 10_000 || page.getList().size() > 10_000) {
+            throw exception(EMPLOYEE_EXPORT_LIMIT_EXCEEDED);
+        }
+        Map<Long, String> paths = new HashMap<>();
+        for (PersonnelEmployeeDO employee : page.getList()) {
+            paths.computeIfAbsent(employee.getDeptId(), this::getDeptPath);
+        }
+        PersonnelEmployeeExportUtils.writeRoster(
+                response, page.getList(), paths, sensitive);
     }
 
     private void countMember(Stats stats, Member member) {

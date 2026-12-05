@@ -1129,6 +1129,150 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals("+227 90123456", tree.get("records").get(0).get("phoneNo").asText());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rosterExportsUsePageFiltersIgnorePaginationAndKeepPhonePlaintext(boolean sensitive) throws Exception {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        for (int index = 0; index < 2; index++) {
+            PersonnelEmployeeDO employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+            employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setEmployeeNo("MATCH" + index)
+                    .setChinaIdNo("11010119900101123" + index).setLocalIdNo("LOCAL" + index).setPassportNo("E1234567" + index)
+                    .setPhoneNo("+227 90123456").setUniformSize("175 / XL"));
+        }
+        insertSummaryEmployee(12L, "Koulele", "PLANT_2", "Chinese", "ON_DUTY");
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        PersonnelEmployeePageReqVO request = new PersonnelEmployeePageReqVO();
+        request.setDeptId(12L);
+        request.setArea("Goumeri");
+        request.setKeyword("MATCH");
+        request.setPageNo(99);
+        request.setPageSize(1);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+
+        if (sensitive) service.exportSensitiveEmployees(request, response);
+        else service.exportEmployees(request, response);
+
+        try (var workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
+            var sheet = workbook.getSheetAt(0);
+            assertEquals(sensitive ? 32 : 29, sheet.getRow(0).getLastCellNum());
+            assertEquals(2, sheet.getLastRowNum());
+            var headers = new java.util.HashMap<String, Integer>();
+            sheet.getRow(0).forEach(cell -> headers.put(cell.getStringCellValue(), cell.getColumnIndex()));
+            assertEquals(sensitive, headers.containsKey("中国身份证号"));
+            assertEquals(sensitive, headers.containsKey("当地身份证号"));
+            assertEquals(sensitive, headers.containsKey("护照号"));
+            assertEquals("+227 90123456", sheet.getRow(1).getCell(headers.get("联系电话")).getStringCellValue());
+            assertEquals("175 / XL", sheet.getRow(1).getCell(headers.get("工服尺码")).getStringCellValue());
+            assertEquals("Production", sheet.getRow(1).getCell(headers.get("所属部门 / 路")).getStringCellValue());
+            if (sensitive) {
+                assertEquals("110101199001011231", sheet.getRow(1).getCell(headers.get("中国身份证号")).getStringCellValue());
+                assertEquals("LOCAL1", sheet.getRow(1).getCell(headers.get("当地身份证号")).getStringCellValue());
+                assertEquals("E12345671", sheet.getRow(1).getCell(headers.get("护照号")).getStringCellValue());
+            } else {
+                for (var row : sheet) {
+                    for (var cell : row) {
+                        String value = new org.apache.poi.ss.usermodel.DataFormatter().formatCellValue(cell);
+                        assertFalse(value.contains("11010119900101123"));
+                        assertFalse(value.contains("LOCAL"));
+                        assertFalse(value.contains("E1234567"));
+                    }
+                }
+            }
+        }
+        assertEquals(99, request.getPageNo());
+        assertEquals(1, request.getPageSize());
+        assertTrue(response.getHeader("Content-Disposition").contains("attachment"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rosterExportsRetainDataAndTenantScope(boolean sensitive) throws Exception {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        insertSummaryEmployee(99L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        TenantContextHolder.setTenantId(2L);
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        TenantContextHolder.setTenantId(1L);
+        scope(Set.of(12L), false);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+
+        if (sensitive) service.exportSensitiveEmployees(new PersonnelEmployeePageReqVO(), response);
+        else service.exportEmployees(new PersonnelEmployeePageReqVO(), response);
+
+        try (var workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
+            assertEquals(1, workbook.getSheetAt(0).getLastRowNum());
+        }
+    }
+
+    @Test
+    void summaryWorkbookKeepsSummaryFirstAndGroupsTeamMembersAcrossPlants() throws Exception {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        when(deptApi.getChildDeptList(12L)).thenReturn(List.of(
+                new DeptRespDTO().setId(13L).setParentId(12L).setName("Team[]:*?/\\"),
+                new DeptRespDTO().setId(14L).setParentId(13L).setName("Nested"),
+                new DeptRespDTO().setId(15L).setParentId(12L).setName("Team")));
+        insertSummaryEmployee(12L, null, "PLANT_1", "Chinese", "STANDBY");
+        for (long deptId : List.of(13L, 14L, 15L)) {
+            var employee = insertSummaryEmployee(deptId, deptId == 14L ? "Koulele" : "Goumeri",
+                    deptId == 14L ? "PLANT_2" : "PLANT_1", "Nigerien", "ON_DUTY");
+            employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setChinaIdNo("CN" + deptId)
+                    .setLocalIdNo("NE" + deptId).setPassportNo("PASSPORT" + deptId).setPhoneNo("+227 90123456"));
+        }
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+
+        service.exportDeptSummary(12L, response);
+
+        try (var workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
+            assertEquals(4, workbook.getNumberOfSheets());
+            assertEquals("合并总表", workbook.getSheetName(0));
+            var summarySheet = workbook.getSheetAt(0);
+            assertEquals(13, summarySheet.getRow(0).getLastCellNum());
+            assertTrue(summarySheet.getNumMergedRegions() > 0);
+            var grand = summarySheet.getRow(4);
+            assertEquals("现场总数", grand.getCell(1).getStringCellValue());
+            assertEquals(3.0, grand.getCell(2).getNumericCellValue());
+            assertEquals(1.0, grand.getCell(12).getNumericCellValue());
+            var team = workbook.getSheet("Team");
+            assertNotNull(team);
+            assertEquals(2, team.getLastRowNum());
+            assertNotNull(workbook.getSheet("Team (2)"));
+            for (int index = 1; index < workbook.getNumberOfSheets(); index++) {
+                var sheet = workbook.getSheetAt(index);
+                assertEquals(13, sheet.getRow(0).getLastCellNum());
+                for (var row : sheet) {
+                    for (var cell : row) {
+                        String value = new org.apache.poi.ss.usermodel.DataFormatter().formatCellValue(cell);
+                        assertFalse(value.contains("PASSPORT"));
+                        assertFalse(value.matches("(CN|NE)1[345]"));
+                        assertFalse(value.contains("身份证号"));
+                        assertFalse(value.contains("护照号"));
+                    }
+                }
+            }
+            assertEquals("+227 90123456", team.getRow(1).getCell(10).getStringCellValue());
+        }
+    }
+
+    @Test
+    void summaryExportRejectsUncoveredDepartmentBeforeWriting() {
+        scope(Set.of(99L), true);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.exportDeptSummary(12L, response));
+        assertEquals(0, response.getContentAsByteArray().length);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false"})
+    void sensitiveExportRejectsEitherMissingPermission(boolean export, boolean query) {
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:export-sensitive")).thenReturn(export);
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:query-sensitive")).thenReturn(query);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.exportSensitiveEmployees(new PersonnelEmployeePageReqVO(), response));
+        assertEquals(0, response.getContentAsByteArray().length);
+    }
+
     private PersonnelEmployeeDO insertSummaryEmployee(Long deptId, String area, String plant, String nationality, String duty) {
         PersonnelEmployeeDO employee = new PersonnelEmployeeDO().setDeptId(deptId).setEnglishName("Synthetic Employee")
                 .setArea(area).setPlant(plant).setNationality(nationality).setDutyStatus(duty);
