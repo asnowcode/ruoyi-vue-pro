@@ -194,6 +194,40 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"true,Niamey,,", "true,,,", "true,Niamey,PLANT_2,PLANT_2", "true,,PLANT_2,PLANT_2",
+            "false,Niamey,PLANT_2,PLANT_2", "false,,PLANT_2,PLANT_2", "true,Goumeri,PLANT_2,PLANT_1"})
+    void importPlantUsesMappingOrExplicitValueAndClearsStalePlant(boolean update, String area, String plant, String expected) throws Exception {
+        if (update) {
+            var existing = employee("Alice", "P1", "E1");
+            employeeMapper.updateById(new PersonnelEmployeeDO().setId(existing.getId()).setArea("Goumeri").setPlant("PLANT_1"));
+        }
+        var headers = new ArrayList<>(ROSTER_1);
+        headers.add("Plant");
+        var data = roster("Alice", "P1");
+        data.put("Area", area);
+        data.put("Plant", plant);
+
+        assertTrue(commit(file(headers, 1, List.of(data)), "ROSTER_GENERAL").isSuccess());
+
+        var saved = employeeMapper.selectList().getFirst();
+        assertEquals(area, saved.getArea());
+        assertEquals(expected, saved.getPlant());
+    }
+
+    @Test
+    void cnReportWithoutAreaKeepsStoredAreaAndPlant() throws Exception {
+        var file = file(CN, 6, List.of(cn("张三", "P1")));
+        assertTrue(commit(file, "CNPC_CN_REPORT").isSuccess());
+        var saved = employeeMapper.selectList().getFirst();
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(saved.getId()).setArea("Goumeri").setPlant("PLANT_1"));
+
+        assertTrue(commit(file, "CNPC_CN_REPORT").isSuccess());
+
+        assertEquals("Goumeri", employeeMapper.selectById(saved.getId()).getArea());
+        assertEquals("PLANT_1", employeeMapper.selectById(saved.getId()).getPlant());
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {1, 3, 4})
     void adaptsExactRosterHeadersAndNormalizesNationalityAndKeys(int headerRow) throws Exception {
         List<String> headers = switch (headerRow) { case 1 -> ROSTER_1; case 3 -> ROSTER_3; default -> ROSTER_4; };

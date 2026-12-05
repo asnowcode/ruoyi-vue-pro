@@ -244,6 +244,52 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"false,Goumeri,PLANT_2,PLANT_1", "true,Goumeri,,PLANT_1", "true,Goumeri,PLANT_2,PLANT_1",
+            "false,Niamey,PLANT_2,PLANT_2", "true,Niamey,PLANT_2,PLANT_2", "true,Niamey,,",
+            "false,,PLANT_2,PLANT_2", "true,,PLANT_2,PLANT_2", "true,,,"})
+    void formPlantMappingOverridesExplicitPlantAndOtherwiseKeepsOnlySuppliedPlant(boolean update, String area, String plant, String expected) {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        Long id;
+        if (update) {
+            var saved = service.getEmployee(service.createEmployee(createRequest(12L)));
+            var form = updateRequest(saved);
+            form.setArea(area);
+            form.setPlant(plant);
+            service.updateEmployee(form);
+            id = saved.getId();
+        } else {
+            var form = createRequest(12L);
+            form.setArea(area);
+            form.setPlant(plant);
+            id = service.createEmployee(form);
+        }
+        assertEquals(expected, service.getEmployee(id).getPlant());
+        assertEquals(expected == null ? "UNASSIGNED" : expected, service.getDeptSummary(12L).getRecords().getFirst().getPlant());
+        if (expected != null) {
+            var filter = new PersonnelEmployeePageReqVO();
+            filter.setPlant(expected);
+            assertEquals(1L, service.getEmployeePage(filter).getTotal());
+        }
+    }
+
+    @Test
+    void siteUpdateDerivesPlantFromStoredArea() {
+        var employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_2", "Chinese", "ON_DUTY");
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSiteManagerUserId(7L));
+        var form = new PersonnelEmployeeSiteUpdateReqVO();
+        form.setId(employee.getId());
+        service.siteUpdateEmployee(form);
+        assertEquals("PLANT_1", service.getEmployee(employee.getId()).getPlant());
+    }
+
+    @Test
+    void summaryUsesMappedPlantBeforeStoredPlant() {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_2", "Chinese", "ON_DUTY");
+        assertEquals("PLANT_1", service.getDeptSummary(12L).getRecords().getFirst().getPlant());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"175", "XL", "175 / XL (custom)"})
     void uniformSizeRemainsFreeTextOnCreateAndUpdate(String size) {
         PersonnelEmployeeCreateReqVO req = createRequest(12L);
@@ -282,7 +328,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals("MANUAL", service.getEmployee(id).getPlant());
         update.setArea("UNMAPPED");
         service.updateEmployee(update);
-        assertNull(service.getEmployee(id).getPlant());
+        assertEquals("MANUAL", service.getEmployee(id).getPlant());
     }
 
     @ParameterizedTest
