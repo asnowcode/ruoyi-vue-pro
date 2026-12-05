@@ -80,6 +80,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         validateOrganization(reqVO.getDeptId(), null, reqVO.getSiteManagerUserId());
         PersonnelEmployeeDO employee = BeanUtils.toBean(reqVO, PersonnelEmployeeDO.class);
         PersonnelCodeNormalizeUtils.normalizeCodes(employee, dictDataApi.getDictDataList("personnel_area"));
+        employee.setDutyStatus(PersonnelCodeNormalizeUtils.normalizeDutyStatus(employee.getDutyStatus()));
         normalize(employee);
         employee.setEmploymentStatus(EmploymentStatusEnum.ACTIVE.getStatus());
         if (employee.getSex() == null) {
@@ -473,6 +474,9 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
 
     private PersonnelEmployeeDO toFormUpdate(Object form, PersonnelEmployeeDO old) {
         PersonnelEmployeeDO update = BeanUtils.toBean(form, PersonnelEmployeeDO.class);
+        if (update.getDutyStatus() == null) {
+            update.setDutyStatus(old.getDutyStatus());
+        }
         PersonnelCodeNormalizeUtils.normalizeCodes(update, dictDataApi.getDictDataList("personnel_area"));
         update.setPhoneNo(StrUtil.trimToNull(update.getPhoneNo()));
         update.setPassportNo(PersonnelSensitiveFieldUtils.keepStoredIfMasked(update.getPassportNo(), old.getPassportNo()));
@@ -480,7 +484,6 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     }
 
     private void updateForm(PersonnelEmployeeDO update, Class<?> formType) {
-        // Both full forms clear omitted fields while keeping columns outside their tier untouched.
         UpdateWrapper<PersonnelEmployeeDO> wrapper = new UpdateWrapper<PersonnelEmployeeDO>().eq("id", update.getId());
         for (Field field : ReflectUtil.getFields(formType)) {
             if (!Modifier.isStatic(field.getModifiers()) && ReflectUtil.getFieldValue(update, field.getName()) == null) {

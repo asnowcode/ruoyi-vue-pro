@@ -483,6 +483,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         PersonnelEmployeeDO employee = row.getEmployee();
         PersonnelEmployeeDO target = row.getMatched();
         if (target == null) {
+            employee.setDutyStatus(PersonnelCodeNormalizeUtils.normalizeDutyStatus(employee.getDutyStatus()));
             employee.setEmploymentStatus("ACTIVE");
             if (employee.getSex() == null) {
                 employee.setSex(0);
