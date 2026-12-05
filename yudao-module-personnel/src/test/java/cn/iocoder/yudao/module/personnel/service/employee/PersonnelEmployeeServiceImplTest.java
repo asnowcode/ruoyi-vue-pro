@@ -91,6 +91,20 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
                 .thenReturn("{\"Goumeri\":\"PLANT_1\",\"Sokor\":\"PLANT_1\",\"Faringa\":\"PLANT_1\",\"Koulele\":\"PLANT_2\",\"Dibeilla\":\"PLANT_2\"}");
         when(deptApi.getChildDeptList(anyLong())).thenReturn(List.of());
         when(deptApi.getParentDeptList(anyLong())).thenReturn(List.of());
+        var dictionaries = mock(cn.iocoder.yudao.framework.common.biz.system.dict.DictDataCommonApi.class);
+        when(dictionaries.getDictDataList(anyString())).thenAnswer(call -> {
+            java.util.Map<String, String> labels = switch ((String) call.getArgument(0)) {
+                case "system_user_sex" -> java.util.Map.of("0", "未知", "1", "男", "2", "女");
+                case "personnel_duty_status" -> java.util.Map.of("ON_DUTY", "当班", "ON_LEAVE", "休假", "STANDBY", "待命");
+                case "personnel_plant" -> java.util.Map.of("PLANT_1", "一厂", "PLANT_2", "二厂");
+                case "personnel_employment_status" -> java.util.Map.of("ACTIVE", "在职", "DEMOBILIZED", "已撤场");
+                default -> java.util.Map.of();
+            };
+            return labels.entrySet().stream().map(entry -> new cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO()
+                    .setValue(entry.getKey()).setLabel(entry.getValue())).toList();
+        });
+        cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils.init(dictionaries);
+        cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils.clearCache();
     }
 
     @AfterEach
@@ -1165,6 +1179,11 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
             assertEquals("+227 90123456", sheet.getRow(1).getCell(headers.get("联系电话")).getStringCellValue());
             assertEquals("175 / XL", sheet.getRow(1).getCell(headers.get("工服尺码")).getStringCellValue());
             assertEquals("Production", sheet.getRow(1).getCell(headers.get("所属部门 / 路")).getStringCellValue());
+            assertAll(
+                    () -> assertEquals("未知", sheet.getRow(1).getCell(headers.get("性别")).getStringCellValue()),
+                    () -> assertEquals("当班", sheet.getRow(1).getCell(headers.get("排班状态")).getStringCellValue()),
+                    () -> assertEquals("一厂", sheet.getRow(1).getCell(headers.get("所属厂区")).getStringCellValue()),
+                    () -> assertEquals("在职", sheet.getRow(1).getCell(headers.get("在职状态")).getStringCellValue()));
             if (sensitive) {
                 assertEquals("110101199001011231", sheet.getRow(1).getCell(headers.get("中国身份证号")).getStringCellValue());
                 assertEquals("LOCAL1", sheet.getRow(1).getCell(headers.get("当地身份证号")).getStringCellValue());
@@ -1251,6 +1270,10 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
                 }
             }
             assertEquals("+227 90123456", team.getRow(1).getCell(10).getStringCellValue());
+            assertAll(
+                    () -> assertEquals("未知", team.getRow(1).getCell(3).getStringCellValue()),
+                    () -> assertEquals("一厂", team.getRow(1).getCell(6).getStringCellValue()),
+                    () -> assertEquals("当班", team.getRow(1).getCell(9).getStringCellValue()));
         }
     }
 
