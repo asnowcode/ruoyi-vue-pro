@@ -504,7 +504,6 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
                 || StrUtil.length(employee.getLocalIdNo()) > 64 || StrUtil.length(employee.getChinaIdNo()) > 32) {
             throw exception(EMPLOYEE_NATURAL_KEY_TOO_LONG);
         }
-        employee.setNationality(PersonnelCodeNormalizeUtils.normalizeNationality(employee.getNationality()));
         employee.setArea(StrUtil.trimToNull(employee.getArea()));
         employee.setPlant(StrUtil.trimToNull(employee.getPlant()));
     }

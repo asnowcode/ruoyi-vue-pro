@@ -31,11 +31,13 @@ public final class PersonnelCodeNormalizeUtils {
         }
         return switch (nationality.toUpperCase(Locale.ROOT)) {
             case "中国", "中方", "CHINA", "CN", "CHINESE" -> "Chinese";
+            case "尼日尔", "尼方", "NIGER", "NE", "NIGERIEN" -> "Nigerien";
             default -> nationality;
         };
     }
 
     public static void normalizeCodes(PersonnelEmployeeDO employee) {
+        employee.setNationality(normalizeNationality(employee.getNationality()));
         employee.setDutyStatus(normalizeDutyStatus(employee.getDutyStatus()));
     }
 
@@ -64,7 +66,7 @@ public final class PersonnelCodeNormalizeUtils {
         }
         return switch (nationality.toUpperCase(Locale.ROOT)) {
             case "CHINESE" -> "Chinese";
-            case "NIGERIEN", "NIGER", "NE", "尼日尔", "尼方" -> "Nigerien";
+            case "NIGERIEN" -> "Nigerien";
             default -> "International";
         };
     }
