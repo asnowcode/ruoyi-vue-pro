@@ -12,7 +12,6 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
-import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.*;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.cnprofile.PersonnelEmployeeCnProfileDO;
@@ -204,17 +203,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             deptApi.getChildDeptList(reqVO.getDeptId()).forEach(dept -> ids.add(dept.getId()));
             return ids;
         });
-        return employeeMapper.selectPage(reqVO, new LambdaQueryWrapperX<PersonnelEmployeeDO>()
-                .inIfPresent(PersonnelEmployeeDO::getDeptId, deptIds)
-                .and(StrUtil.isNotBlank(reqVO.getName()), q -> q.like(PersonnelEmployeeDO::getChineseName, reqVO.getName())
-                        .or().like(PersonnelEmployeeDO::getEnglishName, reqVO.getName()))
-                .eqIfPresent(PersonnelEmployeeDO::getEmployeeNo, PersonnelCodeNormalizeUtils.normalizeNaturalKey(reqVO.getEmployeeNo()))
-                .eqIfPresent(PersonnelEmployeeDO::getNationality, PersonnelCodeNormalizeUtils.normalizeNationality(reqVO.getNationality()))
-                .eqIfPresent(PersonnelEmployeeDO::getPlant, reqVO.getPlant())
-                .eqIfPresent(PersonnelEmployeeDO::getEmploymentStatus, reqVO.getEmploymentStatus())
-                .eqIfPresent(PersonnelEmployeeDO::getDutyStatus, reqVO.getDutyStatus())
-                .eqIfPresent(PersonnelEmployeeDO::getSiteManagerUserId, reqVO.getSiteManagerUserId())
-                .orderByDesc(PersonnelEmployeeDO::getId));
+        return employeeMapper.selectEmployeePage(reqVO, deptIds);
     }
 
     @Override

@@ -1,9 +1,13 @@
 package cn.iocoder.yudao.module.personnel.dal.mysql.employee;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.personnel.controller.admin.cnprofile.vo.PersonnelCnReportExcelVO;
+import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelEmployeePageReqVO;
+import cn.iocoder.yudao.module.personnel.util.PersonnelCodeNormalizeUtils;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.cnprofile.PersonnelEmployeeCnProfileDO;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
 import com.github.yulichang.wrapper.MPJLambdaWrapper;
@@ -14,6 +18,24 @@ import java.util.List;
 
 @Mapper
 public interface PersonnelEmployeeMapper extends BaseMapperX<PersonnelEmployeeDO> {
+
+    default PageResult<PersonnelEmployeeDO> selectEmployeePage(PersonnelEmployeePageReqVO reqVO, Collection<Long> deptIds) {
+        return selectPage(reqVO, new LambdaQueryWrapperX<PersonnelEmployeeDO>()
+                .inIfPresent(PersonnelEmployeeDO::getDeptId, deptIds)
+                .and(StrUtil.isNotBlank(reqVO.getName()), q -> q.like(PersonnelEmployeeDO::getChineseName, reqVO.getName())
+                        .or().like(PersonnelEmployeeDO::getEnglishName, reqVO.getName()))
+                .and(StrUtil.isNotBlank(reqVO.getKeyword()), q -> q.like(PersonnelEmployeeDO::getEmployeeNo, reqVO.getKeyword())
+                        .or().like(PersonnelEmployeeDO::getChineseName, reqVO.getKeyword())
+                        .or().like(PersonnelEmployeeDO::getEnglishName, reqVO.getKeyword()))
+                .eqIfPresent(PersonnelEmployeeDO::getEmployeeNo, PersonnelCodeNormalizeUtils.normalizeNaturalKey(reqVO.getEmployeeNo()))
+                .eqIfPresent(PersonnelEmployeeDO::getNationality, PersonnelCodeNormalizeUtils.normalizeNationality(reqVO.getNationality()))
+                .eqIfPresent(PersonnelEmployeeDO::getPlant, reqVO.getPlant())
+                .eqIfPresent(PersonnelEmployeeDO::getArea, reqVO.getArea())
+                .eqIfPresent(PersonnelEmployeeDO::getEmploymentStatus, reqVO.getEmploymentStatus())
+                .eqIfPresent(PersonnelEmployeeDO::getDutyStatus, reqVO.getDutyStatus())
+                .eqIfPresent(PersonnelEmployeeDO::getSiteManagerUserId, reqVO.getSiteManagerUserId())
+                .orderByDesc(PersonnelEmployeeDO::getId));
+    }
 
     default List<PersonnelEmployeeDO> selectListByNaturalKeys(Collection<String> employeeNos,
             Collection<String> chinaIdNos, Collection<String> passportNos, Collection<String> localIdNos) {

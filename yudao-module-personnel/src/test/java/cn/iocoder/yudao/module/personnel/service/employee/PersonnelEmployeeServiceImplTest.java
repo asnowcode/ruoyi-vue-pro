@@ -657,6 +657,61 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertNotNull(profileMapper.selectById(profile.getId()));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"employeeNo", "chineseName", "englishName"})
+    void areaAndKeywordKeepSubtreeAndDataPermissionFilters(String field) {
+        PersonnelEmployeeDO root = insertEmployee(12L);
+        PersonnelEmployeeDO child = insertEmployee(13L);
+        PersonnelEmployeeDO outside = insertEmployee(99L);
+        for (PersonnelEmployeeDO employee : List.of(root, child, outside)) {
+            employee.setArea("Goumeri");
+            cn.hutool.core.util.ReflectUtil.setFieldValue(employee, field, "MATCH-" + employee.getId());
+            employeeMapper.updateById(employee);
+        }
+        when(deptApi.getChildDeptList(12L)).thenReturn(List.of(new DeptRespDTO().setId(13L)));
+        PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
+        req.setDeptId(12L);
+        req.setArea("Goumeri");
+        req.setKeyword("MATCH");
+        scope(Set.of(12L), false);
+
+        var page = service.getEmployeePage(req);
+
+        assertEquals(1L, page.getTotal());
+        assertEquals(List.of(root.getId()), page.getList().stream().map(PersonnelEmployeeDO::getId).toList());
+        scope(Set.of(), false);
+        assertEquals(0L, service.getEmployeePage(req).getTotal());
+    }
+
+    @Test
+    void areaAndKeywordPreserveSelfAndSiteManagerReadScope() {
+        PersonnelEmployeeDO self = insertEmployee(12L);
+        PersonnelEmployeeDO managed = insertEmployee(13L);
+        PersonnelEmployeeDO hidden = insertEmployee(99L);
+        self.setUserId(7L);
+        managed.setSiteManagerUserId(7L);
+        for (PersonnelEmployeeDO employee : List.of(self, managed, hidden)) {
+            employee.setArea("Sokor");
+            employee.setEnglishName("MATCH Person");
+            employeeMapper.updateById(employee);
+        }
+        PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
+        req.setArea("Sokor");
+        req.setKeyword("MATCH");
+        scope(Set.of(), true);
+
+        var page = service.getEmployeePage(req);
+
+        assertEquals(2L, page.getTotal());
+        assertEquals(Set.of(self.getId(), managed.getId()), page.getList().stream()
+                .map(PersonnelEmployeeDO::getId).collect(java.util.stream.Collectors.toSet()));
+        scope(Set.of(), false);
+        assertEquals(0L, service.getEmployeePage(req).getTotal());
+        scope(Set.of(100L), false);
+        assertEquals(List.of(managed.getId()), service.getEmployeePage(req).getList().stream()
+                .map(PersonnelEmployeeDO::getId).toList());
+    }
+
     @Test
     void subtreeFilteringAndPathsUseCurrentDepartmentTreeAndReadScopeStillApplies() {
         PersonnelEmployeeDO root = insertEmployee(12L);
