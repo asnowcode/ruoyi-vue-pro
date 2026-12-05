@@ -33,6 +33,31 @@ public final class PersonnelCodeNormalizeUtils {
         };
     }
 
+    public static String normalizeDutyStatus(String value) {
+        String status = StrUtil.trimToNull(value);
+        if (status == null) {
+            return null;
+        }
+        return switch (status.toUpperCase(Locale.ROOT)) {
+            case "ON_DUTY", "ON DUTY", "当班", "在岗" -> "ON_DUTY";
+            case "ON_LEAVE", "ON LEAVE", "休假", "休假中" -> "ON_LEAVE";
+            case "STANDBY", "待命" -> "STANDBY";
+            default -> status;
+        };
+    }
+
+    public static String normalizeNationalityBucket(String value) {
+        String nationality = normalizeNationality(value);
+        if (nationality == null) {
+            return "International";
+        }
+        return switch (nationality.toUpperCase(Locale.ROOT)) {
+            case "CHINESE" -> "Chinese";
+            case "NIGERIEN", "NIGER", "NE", "尼日尔", "尼方" -> "Nigerien";
+            default -> "International";
+        };
+    }
+
     public static LocalDate birthDateFromChinaId(String value) {
         String id = normalizeNaturalKey(value);
         if (id == null || !id.matches("[0-9]{17}[0-9X]")) {

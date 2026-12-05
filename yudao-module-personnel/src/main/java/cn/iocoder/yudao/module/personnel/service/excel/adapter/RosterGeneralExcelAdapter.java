@@ -24,7 +24,8 @@ public class RosterGeneralExcelAdapter {
         employee.setNationality(PersonnelCodeNormalizeUtils.normalizeNationality(value(row, "Nationality")));
         employee.setArea(value(row, "Area", "Location"));
         employee.setPosition(value(row, "Position"));
-        employee.setDutyStatus(value(row, "Status"));
+        employee.setDutyStatus(PersonnelCodeNormalizeUtils.normalizeDutyStatus(
+                value(row, "Duty Status", "排班/当班状态", "Status")));
         employee.setShiftArrivalDate(date(value(row, "Arrival Date of This Shift")));
         employee.setVacationDate(date(value(row, "Vacation Date")));
         employee.setWorkLocation(value(row, "Work Location"));

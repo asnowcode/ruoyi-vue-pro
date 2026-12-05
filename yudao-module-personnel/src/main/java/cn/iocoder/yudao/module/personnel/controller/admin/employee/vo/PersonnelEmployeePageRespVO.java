@@ -66,7 +66,6 @@ public class PersonnelEmployeePageRespVO {
     private LocalDate passportEndDate;
 
     @Schema(description = "phoneNo")
-    @SliderDesensitize(prefixKeep = 2, suffixKeep = 2)
     private String phoneNo;
 
     @Schema(description = "email")

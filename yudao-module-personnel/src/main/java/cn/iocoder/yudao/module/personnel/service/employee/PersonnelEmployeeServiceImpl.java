@@ -297,7 +297,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
 
     private PersonnelEmployeeDO toFormUpdate(Object form, PersonnelEmployeeDO old) {
         PersonnelEmployeeDO update = BeanUtils.toBean(form, PersonnelEmployeeDO.class);
-        update.setPhoneNo(PersonnelSensitiveFieldUtils.keepStoredIfMasked(update.getPhoneNo(), old.getPhoneNo()));
+        update.setPhoneNo(StrUtil.trimToNull(update.getPhoneNo()));
         update.setPassportNo(PersonnelSensitiveFieldUtils.keepStoredIfMasked(update.getPassportNo(), old.getPassportNo()));
         return update;
     }

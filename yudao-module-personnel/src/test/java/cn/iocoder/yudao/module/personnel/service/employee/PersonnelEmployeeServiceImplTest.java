@@ -134,6 +134,20 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals(plant, service.getEmployee(service.createEmployee(req)).getPlant());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"175", "XL", "175 / XL (custom)"})
+    void uniformSizeRemainsFreeTextOnCreateAndUpdate(String size) {
+        PersonnelEmployeeCreateReqVO req = createRequest(12L);
+        req.setUniformSize(size);
+        PersonnelEmployeeDO saved = service.getEmployee(service.createEmployee(req));
+        assertEquals(size, saved.getUniformSize());
+
+        PersonnelEmployeeUpdateReqVO update = updateRequest(saved);
+        update.setUniformSize(size + " adjusted");
+        service.updateEmployee(update);
+        assertEquals(size + " adjusted", service.getEmployee(saved.getId()).getUniformSize());
+    }
+
     @Test
     void snowflakeNormalizationAndPlantDerivation() {
         PersonnelEmployeeCreateReqVO req = createRequest(12L);
@@ -833,11 +847,13 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
             assertEquals("110105************", json.get("chinaIdNo").asString());
             assertEquals("AB****56", json.get("passportNo").asString());
             assertEquals("CD****56", json.get("localIdNo").asString());
-            assertEquals("13*******00", json.get("phoneNo").asString());
+            assertEquals("13800000000", json.get("phoneNo").asString());
         }
         var sensitive = mapper.readTree(mapper.writeValueAsString(BeanUtils.toBean(employee, PersonnelEmployeeSensitiveRespVO.class)));
         assertEquals("11010519491231002X", sensitive.get("chinaIdNo").asString());
         assertEquals("AB123456", sensitive.get("passportNo").asString());
+        assertEquals("CD123456", sensitive.get("localIdNo").asString());
+        assertEquals("13800000000", sensitive.get("phoneNo").asString());
         assertTrue(sensitive.get("id").isString());
     }
 
@@ -888,14 +904,14 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void siteManagerRoundTripsMaskedPhoneWithoutChangingStoredValue() {
+    void siteManagerRoundTripsPlaintextPhoneWithoutSensitivePermission() {
         PersonnelEmployeeDO employee = insertEmployee(12L);
         employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSiteManagerUserId(7L)
                 .setPhoneNo("13800000000").setDutyStatus("ON_DUTY"));
         scope(Set.of(), true);
         when(permissionApi.hasAnyPermissions(7L, "personnel:employee:query-sensitive")).thenReturn(false);
         var detail = maskedDetail(employee.getId());
-        assertEquals("13*******00", detail.get("phoneNo").asString());
+        assertEquals("13800000000", detail.get("phoneNo").asString());
         PersonnelEmployeeSiteUpdateReqVO form = formFromDetail(detail, PersonnelEmployeeSiteUpdateReqVO.class);
         form.setDutyStatus("OFF_DUTY");
 
@@ -915,7 +931,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
                     .setPassportNo(passport).setPhoneNo("13800000000"));
             var detail = maskedDetail(employee.getId());
             assertEquals("AB****56", detail.get("passportNo").asString());
-            assertEquals("13*******00", detail.get("phoneNo").asString());
+            assertEquals("13800000000", detail.get("phoneNo").asString());
             PersonnelEmployeeUpdateReqVO form = formFromDetail(detail, PersonnelEmployeeUpdateReqVO.class);
             form.setCompany("SINOPEC");
 
