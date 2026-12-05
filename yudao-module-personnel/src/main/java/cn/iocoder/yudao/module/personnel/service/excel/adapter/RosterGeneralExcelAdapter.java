@@ -13,6 +13,7 @@ public class RosterGeneralExcelAdapter {
 
     private static final String[] AREA_HEADERS = {"Area", "Location"};
     private static final String[] PLANT_HEADERS = {"Plant", "所属厂区"};
+    private static final String[] DUTY_HEADERS = {"Duty Status", "排班/当班状态", "Status"};
 
     public boolean isHeader(Map<Integer, String> row) {
         var headers = row.values().stream().map(RosterGeneralExcelAdapter::normalizeHeader).toList();
@@ -28,10 +29,8 @@ public class RosterGeneralExcelAdapter {
         employee.setArea(value(row, AREA_HEADERS));
         employee.setPlant(value(row, PLANT_HEADERS));
         employee.setPosition(value(row, "Position"));
-        if (row.keySet().stream().map(RosterGeneralExcelAdapter::normalizeHeader)
-                .anyMatch(header -> java.util.List.of("duty status", "排班/当班状态", "status").contains(header))) {
-            employee.setDutyStatus(PersonnelCodeNormalizeUtils.normalizeDutyStatus(
-                    value(row, "Duty Status", "排班/当班状态", "Status")));
+        if (hasHeader(row, DUTY_HEADERS)) {
+            employee.setDutyStatus(PersonnelCodeNormalizeUtils.normalizeDutyStatus(value(row, DUTY_HEADERS)));
         }
         employee.setShiftArrivalDate(date(value(row, "Arrival Date of This Shift")));
         employee.setVacationDate(date(value(row, "Vacation Date")));
