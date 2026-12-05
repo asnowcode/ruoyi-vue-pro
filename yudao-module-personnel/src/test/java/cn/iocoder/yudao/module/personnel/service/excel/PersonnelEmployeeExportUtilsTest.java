@@ -19,6 +19,18 @@ class PersonnelEmployeeExportUtilsTest {
     }
 
     @Test
+    void sheetNamesStripInterleavedWhitespaceAndApostrophesAtBothEnds() {
+        for (String raw : List.of("' 'TeamA", "TeamA' '", " ' ' TeamA ' ' ", "' ' '")) {
+            String name = PersonnelEmployeeExportUtils.sheetName(raw, new HashSet<>());
+            assertEquals(raw.contains("TeamA") ? "TeamA" : "团队", name);
+            assertDoesNotThrow(() -> WorkbookUtil.validateSheetName(name));
+        }
+        String truncated = PersonnelEmployeeExportUtils.sheetName("a".repeat(29) + " 'tail", new HashSet<>());
+        assertEquals("a".repeat(29), truncated);
+        assertDoesNotThrow(() -> WorkbookUtil.validateSheetName(truncated));
+    }
+
+    @Test
     void sheetNamesTruncateAndDeduplicateCaseInsensitivelyIncludingSummaryName() {
         var names = new HashSet<String>();
         assertEquals("合并总表", PersonnelEmployeeExportUtils.sheetName("合并总表", names));
