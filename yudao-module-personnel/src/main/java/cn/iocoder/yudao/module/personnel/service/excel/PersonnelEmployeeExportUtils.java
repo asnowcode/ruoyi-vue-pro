@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.personnel.service.excel;
 import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
 import cn.iocoder.yudao.framework.excel.core.handler.ColumnWidthMatchStyleStrategy;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
+import cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelDeptSummaryRespVO;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelDeptSummaryRespVO.*;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
@@ -39,13 +40,13 @@ public final class PersonnelEmployeeExportUtils {
         List<List<Object>> rows = new ArrayList<>();
         for (PersonnelEmployeeDO employee : employees) {
             List<Object> values = Arrays.asList(employee.getEmployeeNo(), employee.getChineseName(), employee.getEnglishName(),
-                    employee.getSex(), employee.getBirthDate(), employee.getBloodType(), employee.getNationality(),
+                    label("system_user_sex", employee.getSex()), employee.getBirthDate(), employee.getBloodType(), employee.getNationality(),
                     employee.getChinaIdNo(), employee.getLocalIdNo(), employee.getPassportNo(), employee.getPassportEndDate(),
-                    employee.getPhoneNo(), employee.getEmail(), paths.get(employee.getDeptId()), employee.getPlant(), employee.getArea(),
+                    employee.getPhoneNo(), employee.getEmail(), paths.get(employee.getDeptId()), label("personnel_plant", employee.getPlant()), employee.getArea(),
                     employee.getCompany(), employee.getContractor(), employee.getContractNo(), employee.getPosition(), employee.getSiteManager(),
-                    employee.getDutyStatus(), employee.getShiftArrivalDate(), employee.getVacationDate(), employee.getWorkLocation(),
+                    label("personnel_duty_status", employee.getDutyStatus()), employee.getShiftArrivalDate(), employee.getVacationDate(), employee.getWorkLocation(),
                     employee.getLivingCamp(), employee.getMedicalCheckup(), employee.getOverseasSecurityTraining(),
-                    employee.getNigerWorkApprovalStatus(), employee.getUniformSize(), employee.getRemarks(), employee.getEmploymentStatus());
+                    employee.getNigerWorkApprovalStatus(), employee.getUniformSize(), employee.getRemarks(), label("personnel_employment_status", employee.getEmploymentStatus()));
             rows.add(columns.stream().map(index -> text(values.get(index))).toList());
         }
         ExcelUtils.write(response, sensitive ? "人员花名册-明文.xlsx" : "人员花名册.xlsx", "人员花名册",
@@ -89,8 +90,9 @@ public final class PersonnelEmployeeExportUtils {
                 List<List<Object>> detail = new ArrayList<>();
                 for (Member member : members) {
                     detail.add(Arrays.asList(member.getEmployeeNo(), member.getChineseName(), member.getEnglishName(),
-                            member.getSex(), member.getNationality(), member.getDeptPath(), member.getPlant(), member.getArea(),
-                            member.getPosition(), member.getDutyStatus(), member.getPhoneNo(), member.getWorkLocation(), member.getLivingCamp()));
+                            label("system_user_sex", member.getSex()), member.getNationality(), member.getDeptPath(),
+                            label("personnel_plant", member.getPlant()), member.getArea(), member.getPosition(),
+                            label("personnel_duty_status", member.getDutyStatus()), member.getPhoneNo(), member.getWorkLocation(), member.getLivingCamp()));
                 }
                 writer.write(detail, FesodSheet.writerSheet(sheetIndex++, sheetName(members.getFirst().getTeamName(), names))
                         .head(TEAM_HEADERS.stream().map(List::of).toList()).build());
@@ -103,6 +105,14 @@ public final class PersonnelEmployeeExportUtils {
     private static List<Object> summaryRow(String area, String label, Stats stats) {
         return List.of(area, label, stats.getDTot(), stats.getDCn(), stats.getDNi(), stats.getDIn(),
                 stats.getVTot(), stats.getVCn(), stats.getVNi(), stats.getVIn(), stats.getAll(), stats.getPct(), stats.getStandby());
+    }
+
+    private static String label(String dictType, Object value) {
+        if (value == null) {
+            return "";
+        }
+        String label = DictFrameworkUtils.parseDictDataLabel(dictType, value.toString());
+        return label == null ? value.toString() : label;
     }
 
     private static Object text(Object value) {
