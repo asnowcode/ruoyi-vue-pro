@@ -40,7 +40,7 @@ public final class PersonnelEmployeeExportUtils {
         List<List<Object>> rows = new ArrayList<>();
         for (PersonnelEmployeeDO employee : employees) {
             List<Object> values = Arrays.asList(employee.getEmployeeNo(), employee.getChineseName(), employee.getEnglishName(),
-                    label("system_user_sex", employee.getSex()), employee.getBirthDate(), employee.getBloodType(), employee.getNationality(),
+                    label("system_user_sex", employee.getSex()), employee.getBirthDate(), employee.getBloodType(), label("personnel_nationality", employee.getNationality()),
                     employee.getChinaIdNo(), employee.getLocalIdNo(), employee.getPassportNo(), employee.getPassportEndDate(),
                     employee.getPhoneNo(), employee.getEmail(), paths.get(employee.getDeptId()), label("personnel_plant", employee.getPlant()), employee.getArea(),
                     employee.getCompany(), employee.getContractor(), employee.getContractNo(), employee.getPosition(), employee.getSiteManager(),
@@ -90,7 +90,7 @@ public final class PersonnelEmployeeExportUtils {
                 List<List<Object>> detail = new ArrayList<>();
                 for (Member member : members) {
                     detail.add(Arrays.asList(member.getEmployeeNo(), member.getChineseName(), member.getEnglishName(),
-                            label("system_user_sex", member.getSex()), member.getNationality(), member.getDeptPath(),
+                            label("system_user_sex", member.getSex()), label("personnel_nationality", member.getNationality()), member.getDeptPath(),
                             label("personnel_plant", member.getPlant()), member.getArea(), member.getPosition(),
                             label("personnel_duty_status", member.getDutyStatus()), member.getPhoneNo(), member.getWorkLocation(), member.getLivingCamp()));
                 }
@@ -115,6 +115,9 @@ public final class PersonnelEmployeeExportUtils {
             return "未分配厂区";
         }
         String label = DictFrameworkUtils.parseDictDataLabel(dictType, value.toString());
+        if (label == null && "system_user_sex".equals(dictType) && "0".equals(value.toString())) {
+            return "未知";
+        }
         return label == null ? value.toString() : label;
     }
 
