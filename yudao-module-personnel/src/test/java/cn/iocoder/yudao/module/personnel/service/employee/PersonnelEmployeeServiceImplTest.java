@@ -98,7 +98,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
                 case "system_user_sex" -> java.util.Map.of("1", "男", "2", "女");
                 case "personnel_nationality" -> java.util.Map.of("Chinese", "中国", "Nigerien", "尼日尔");
                 case "personnel_duty_status" -> java.util.Map.of("ON_DUTY", "当班", "ON_LEAVE", "休假", "STANDBY", "待命");
-                case "personnel_plant" -> java.util.Map.of("PLANT_1", "一厂", "PLANT_2", "二厂");
+                case "personnel_plant" -> java.util.Map.of("PLANT_1", "一厂", "PLANT_2", "二厂", "PLANT_3", "三厂");
                 case "personnel_employment_status" -> java.util.Map.of("ACTIVE", "在职", "DEMOBILIZED", "已撤场");
                 default -> java.util.Map.of();
             };
@@ -1239,6 +1239,26 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         verify(deptApi).getChildDeptList(12L);
         verify(deptApi, never()).getDept(13L);
         verify(deptApi, never()).getDept(14L);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PLANT_1,一厂", "PLANT_2,二厂", "PLANT_3,三厂", "PLANT_4,PLANT_4", "UNASSIGNED,未分配厂区"})
+    void departmentSummaryUsesPlantDictionaryLabels(String plantId, String label) {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        insertSummaryEmployee(12L, null, plantId, "Chinese", "ON_DUTY");
+
+        var summary = service.getDeptSummary(12L);
+        var plant = summary.getPlants().getFirst();
+
+        assertEquals(plantId, plant.getPlantId());
+        assertEquals(label, plant.getPlantLabel());
+        assertEquals(label, plant.getAreas().getFirst().getPlantLabel());
+        assertEquals(1, plant.getStats().getAll());
+        assertEquals(plantId, summary.getRecords().getFirst().getPlant());
+        var compare = summary.getTeamCompare().getFirst();
+        assertEquals(1, compare.getTotal().getAll());
+        assertEquals("PLANT_1".equals(plantId) ? 1 : 0, compare.getPlant1().getAll());
+        assertEquals("PLANT_2".equals(plantId) ? 1 : 0, compare.getPlant2().getAll());
     }
 
     @Test
