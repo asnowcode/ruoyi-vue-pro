@@ -11,6 +11,9 @@ import java.util.Map;
 
 public class RosterGeneralExcelAdapter {
 
+    private static final String[] AREA_HEADERS = {"Area", "Location"};
+    private static final String[] PLANT_HEADERS = {"Plant", "所属厂区"};
+
     public boolean isHeader(Map<Integer, String> row) {
         var headers = row.values().stream().map(RosterGeneralExcelAdapter::normalizeHeader).toList();
         return headers.contains(normalizeHeader("Nationality")) && headers.contains(normalizeHeader("English Name"));
@@ -22,8 +25,8 @@ public class RosterGeneralExcelAdapter {
         employee.setChineseName(value(row, "Chinese Name"));
         employee.setEnglishName(value(row, "English Name"));
         employee.setNationality(PersonnelCodeNormalizeUtils.normalizeNationality(value(row, "Nationality")));
-        employee.setArea(value(row, "Area", "Location"));
-        employee.setPlant(value(row, "Plant", "所属厂区"));
+        employee.setArea(value(row, AREA_HEADERS));
+        employee.setPlant(value(row, PLANT_HEADERS));
         employee.setPosition(value(row, "Position"));
         if (row.keySet().stream().map(RosterGeneralExcelAdapter::normalizeHeader)
                 .anyMatch(header -> java.util.List.of("duty status", "排班/当班状态", "status").contains(header))) {
@@ -53,6 +56,26 @@ public class RosterGeneralExcelAdapter {
         employee.setUniformSize(value(row, "Uniform Size"));
         employee.setSiteManager(value(row, "Site Manager"));
         return employee;
+    }
+
+    public boolean hasAreaHeader(Map<String, String> row) {
+        return hasHeader(row, AREA_HEADERS);
+    }
+
+    public boolean hasPlantHeader(Map<String, String> row) {
+        return hasHeader(row, PLANT_HEADERS);
+    }
+
+    public static boolean hasHeader(Map<String, String> row, String... headers) {
+        for (String header : headers) {
+            String normalized = normalizeHeader(header);
+            for (String key : row.keySet()) {
+                if (normalized.equals(normalizeHeader(key))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public static String value(Map<String, String> row, String... headers) {

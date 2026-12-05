@@ -288,6 +288,10 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     try {
                         PersonnelEmployeeDO employee = cn ? report.adaptEmployee(cells) : roster.adapt(cells);
                         row.setEmployee(employee);
+                        if (!cn) {
+                            row.setHasAreaColumn(roster.hasAreaHeader(cells));
+                            row.setHasPlantColumn(roster.hasPlantHeader(cells));
+                        }
                         PersonnelCodeNormalizeUtils.normalizeCodes(employee, areas);
                         employee.setEmployeeNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getEmployeeNo()));
                         employee.setChinaIdNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getChinaIdNo()));
@@ -481,9 +485,13 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     private void write(ImportRow row, MatchData data, Map<String, Object> plants) {
         PersonnelEmployeeDO employee = row.getEmployee();
         PersonnelEmployeeDO target = row.getMatched();
-        if (target != null && row.getProfile() != null) {
-            employee.setArea(target.getArea());
-            employee.setPlant(target.getPlant());
+        if (target != null) {
+            if (!row.isHasAreaColumn()) {
+                employee.setArea(target.getArea());
+            }
+            if (!row.isHasPlantColumn()) {
+                employee.setPlant(target.getPlant());
+            }
         }
         employee.setPlant(PersonnelCodeNormalizeUtils.derivePlant(employee.getArea(), employee.getPlant(), plants));
         if (target == null) {
@@ -660,6 +668,8 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         private PersonnelEmployeeDO matched;
         private String deptName;
         private Long resolvedDeptId;
+        private boolean hasAreaColumn;
+        private boolean hasPlantColumn;
         private boolean skip;
     }
 }
