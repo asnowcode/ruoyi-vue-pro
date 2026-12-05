@@ -172,6 +172,21 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"false,ON_DUTY", "false,ON_LEAVE", "true,ON_DUTY", "true,ON_LEAVE"})
+    void formUpdateWithoutDutyKeepsStoredDuty(boolean site, String duty) {
+        var employee = insertEmployee(12L);
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setDutyStatus(duty).setSiteManagerUserId(7L));
+        if (site) {
+            var form = new PersonnelEmployeeSiteUpdateReqVO();
+            form.setId(employee.getId());
+            service.siteUpdateEmployee(form);
+        } else {
+            service.updateEmployee(updateRequest(employee));
+        }
+        assertEquals(duty, service.getEmployee(employee.getId()).getDutyStatus());
+    }
+
+    @ParameterizedTest
     @CsvSource({"尼日尔,Nigerien", "尼方,Nigerien", "Niger,Nigerien", "NE,Nigerien", "nigerien,Nigerien", "CN,Chinese", "中方,Chinese"})
     void nationalitySaveFilterAndSummaryUseCanonicalValues(String raw, String expected) {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
@@ -432,7 +447,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         service.siteUpdateEmployee(req);
 
         PersonnelEmployeeDO saved = service.getEmployee(employee.getId());
-        assertEquals("STANDBY", saved.getDutyStatus());
+        assertEquals(blank == null ? "ON_DUTY" : "STANDBY", saved.getDutyStatus());
         for (String field : List.of("workLocation", "livingCamp", "phoneNo", "remarks",
                 "shiftArrivalDate", "vacationDate")) {
             assertNull(cn.hutool.core.util.ReflectUtil.getFieldValue(saved, field), field);

@@ -151,6 +151,23 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"CNPC_CN_REPORT,ON_DUTY", "CNPC_CN_REPORT,ON_LEAVE", "ROSTER_GENERAL,ON_DUTY", "ROSTER_GENERAL,ON_LEAVE"})
+    void importWithoutDutyColumnDefaultsOnCreateAndPreservesDutyOnUpdate(String template, String duty) throws Exception {
+        boolean cnReport = "CNPC_CN_REPORT".equals(template);
+        var headers = cnReport ? CN : ROSTER_1.stream().filter(header -> !"Status".equals(header)).toList();
+        var data = cnReport ? cn("张三", "P1") : roster("Alice", "P1");
+        var file = file(headers, cnReport ? 6 : 1, List.of(data));
+        assertTrue(commit(file, template).isSuccess());
+        var saved = employeeMapper.selectList().getFirst();
+        assertEquals("STANDBY", saved.getDutyStatus());
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(saved.getId()).setDutyStatus(duty));
+
+        assertTrue(commit(file, template).isSuccess());
+
+        assertEquals(duty, employeeMapper.selectById(saved.getId()).getDutyStatus());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"尼日尔", "尼方", "Niger", "NE", "nigerien"})
     void importStoresCanonicalNigerienNationality(String raw) throws Exception {
         var data = roster("Alice", "P1");
