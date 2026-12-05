@@ -156,6 +156,21 @@ class PersonnelEmployeeMapperTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"LT-001", "lt001", "pierre", "pIeRrE", "%", "_", "!", "\\\\"})
+    void keywordNormalizesNumbersAndMatchesNamesCaseInsensitivelyAndLiterally(String keyword) {
+        var target = insertEmployee(12L, "LT001");
+        target.setEnglishName("Pierre %_!\\\\ Test");
+        employeeMapper.updateById(target);
+        insertEmployee(12L, "OTHER");
+        var req = new PersonnelEmployeePageReqVO();
+        req.setKeyword(keyword);
+
+        var page = employeeMapper.selectEmployeePage(req, List.of(12L));
+
+        assertEquals(List.of(target.getId()), page.getList().stream().map(PersonnelEmployeeDO::getId).toList());
+    }
+
+    @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {" ", "\t"})
     void blankKeywordDoesNotFilterAndPaginationStillOrdersById(String keyword) {
