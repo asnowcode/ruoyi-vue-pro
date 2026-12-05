@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.personnel.util;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 
 import java.text.Normalizer;
 import java.time.DateTimeException;
@@ -9,6 +11,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.List;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.EMPLOYEE_PLANT_INVALID;
 
 public final class PersonnelCodeNormalizeUtils {
 
@@ -50,6 +55,26 @@ public final class PersonnelCodeNormalizeUtils {
     public static String derivePlant(String area, String plant, java.util.Map<String, ?> areaPlants) {
         String mapped = StrUtil.isBlank(area) ? null : (String) areaPlants.get(area.trim());
         return StrUtil.isNotBlank(mapped) ? mapped : StrUtil.trimToNull(plant);
+    }
+
+    public static String resolvePlant(String value, List<DictDataRespDTO> plants) {
+        String plant = StrUtil.trimToNull(value);
+        if (plant == null) {
+            return null;
+        }
+        List<DictDataRespDTO> enabled = plants.stream()
+                .filter(dict -> !CommonStatusEnum.DISABLE.getStatus().equals(dict.getStatus())).toList();
+        for (DictDataRespDTO dict : enabled) {
+            if (plant.equalsIgnoreCase(StrUtil.trim(dict.getValue()))) {
+                return dict.getValue();
+            }
+        }
+        for (DictDataRespDTO dict : enabled) {
+            if (plant.equalsIgnoreCase(StrUtil.trim(dict.getLabel()))) {
+                return dict.getValue();
+            }
+        }
+        throw exception(EMPLOYEE_PLANT_INVALID);
     }
 
     public static List<String> dutyStatusAliases(String status) {

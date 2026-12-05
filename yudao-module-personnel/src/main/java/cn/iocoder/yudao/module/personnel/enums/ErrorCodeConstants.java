@@ -25,6 +25,7 @@ public interface ErrorCodeConstants {
     ErrorCode EMPLOYEE_ACCOUNT_ROLE_ASSIGN_DENIED = new ErrorCode(1_055_100_013, "开通账号并分配角色需要系统角色分配权限");
     ErrorCode EMPLOYEE_ID_NO_MASKED = new ErrorCode(1_055_100_014, "身份证号不能提交脱敏值");
     ErrorCode EMPLOYEE_EXPORT_LIMIT_EXCEEDED = new ErrorCode(1_055_100_015, "导出行数不能超过 10000 行");
+    ErrorCode EMPLOYEE_PLANT_INVALID = new ErrorCode(1_055_100_016, "所属厂区不在有效字典范围内");
 
     // ========== 中方档案 1-055-105-000 ==========
     ErrorCode CN_PROFILE_NATIONALITY_INVALID = new ErrorCode(1_055_105_001, "仅中国籍员工可维护中方档案");

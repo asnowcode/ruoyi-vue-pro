@@ -368,12 +368,12 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         service.updateEmployee(update);
         assertEquals("PLANT_2", service.getEmployee(id).getPlant());
         update.setArea("UNKNOWN");
-        update.setPlant("MANUAL");
+        update.setPlant("PLANT_3");
         service.updateEmployee(update);
-        assertEquals("MANUAL", service.getEmployee(id).getPlant());
+        assertEquals("PLANT_3", service.getEmployee(id).getPlant());
         update.setArea("UNMAPPED");
         service.updateEmployee(update);
-        assertEquals("MANUAL", service.getEmployee(id).getPlant());
+        assertEquals("PLANT_3", service.getEmployee(id).getPlant());
     }
 
     @ParameterizedTest

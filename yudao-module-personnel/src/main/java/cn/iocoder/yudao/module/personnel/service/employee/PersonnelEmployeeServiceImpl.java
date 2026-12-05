@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import cn.hutool.core.util.ReflectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -58,6 +59,8 @@ import java.util.Set;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.*;
 import static cn.iocoder.yudao.module.personnel.enums.LogRecordConstants.*;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.DICT_DATA_NOT_ENABLE;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.DICT_DATA_NOT_EXISTS;
 
 @Service
 @Validated
@@ -83,6 +86,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         PersonnelCodeNormalizeUtils.normalizeCodes(employee, dictDataApi.getDictDataList("personnel_area"));
         employee.setDutyStatus(PersonnelCodeNormalizeUtils.normalizeDutyStatus(employee.getDutyStatus()));
         normalize(employee);
+        validatePlant(employee.getPlant());
         employee.setEmploymentStatus(EmploymentStatusEnum.ACTIVE.getStatus());
         if (employee.getSex() == null) {
             employee.setSex(0);
@@ -102,6 +106,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         validateOrganization(reqVO.getDeptId(), old.getSiteManagerUserId(), reqVO.getSiteManagerUserId());
         PersonnelEmployeeDO update = toFormUpdate(reqVO, old);
         normalize(update);
+        validatePlant(update.getPlant());
         update.setPlant(derivePlant(update.getArea(), update.getPlant()));
         validateNaturalKeys(update);
         updateForm(update, PersonnelEmployeeUpdateReqVO.class);
@@ -498,6 +503,20 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             throw exception(EMPLOYEE_NATURAL_KEY_TOO_LONG);
         }
         employee.setPlant(StrUtil.trimToNull(employee.getPlant()));
+    }
+
+    private void validatePlant(String plant) {
+        if (plant == null) {
+            return;
+        }
+        try {
+            dictDataApi.validateDictDataList("personnel_plant", List.of(plant));
+        } catch (ServiceException ex) {
+            if (DICT_DATA_NOT_EXISTS.getCode().equals(ex.getCode()) || DICT_DATA_NOT_ENABLE.getCode().equals(ex.getCode())) {
+                throw exception(EMPLOYEE_PLANT_INVALID);
+            }
+            throw ex;
+        }
     }
 
     private String derivePlant(String area, String plant) {

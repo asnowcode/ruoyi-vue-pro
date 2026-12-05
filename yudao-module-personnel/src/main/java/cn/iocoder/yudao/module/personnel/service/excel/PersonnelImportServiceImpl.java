@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ReflectUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO;
 import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
 import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -256,6 +257,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
             }
         }
         var areas = dictDataApi.getDictDataList("personnel_area");
+        List<DictDataRespDTO> plantDicts = cn ? List.of() : dictDataApi.getDictDataList("personnel_plant");
         try (InputStream stream = file.getInputStream()) {
             FesodSheet.read(stream, new ReadListener<Map<Integer, String>>() {
                 private Map<Integer, String> headers;
@@ -291,6 +293,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                         if (!cn) {
                             row.setHasAreaColumn(roster.hasAreaHeader(cells));
                             row.setHasPlantColumn(roster.hasPlantHeader(cells));
+                            employee.setPlant(PersonnelCodeNormalizeUtils.resolvePlant(employee.getPlant(), plantDicts));
                         }
                         PersonnelCodeNormalizeUtils.normalizeCodes(employee, areas);
                         employee.setEmployeeNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getEmployeeNo()));
