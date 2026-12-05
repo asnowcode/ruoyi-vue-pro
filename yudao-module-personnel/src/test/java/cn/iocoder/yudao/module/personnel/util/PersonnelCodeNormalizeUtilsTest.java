@@ -60,6 +60,13 @@ class PersonnelCodeNormalizeUtilsTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"Nigérien", "Nigérienne", "NÍGÉRIEN", "Nigérien", "Nígérïènne"})
+    void accentedNigerienAliasesNormalizeAndBucketAsNigerien(String raw) {
+        assertEquals("Nigerien", PersonnelCodeNormalizeUtils.normalizeNationality(raw));
+        assertEquals("Nigerien", PersonnelCodeNormalizeUtils.normalizeNationalityBucket(raw));
+    }
+
+    @ParameterizedTest
     @CsvSource({"ON_DUTY,ON_DUTY", "on_duty,ON_DUTY", " on duty ,ON_DUTY", "当班,ON_DUTY", "在岗,ON_DUTY",
             "ON_LEAVE,ON_LEAVE", "on_leave,ON_LEAVE", " on leave ,ON_LEAVE", "休假,ON_LEAVE", "休假中,ON_LEAVE",
             "On Vacation,ON_LEAVE", "Vacation,ON_LEAVE", "on_vacation,ON_LEAVE",

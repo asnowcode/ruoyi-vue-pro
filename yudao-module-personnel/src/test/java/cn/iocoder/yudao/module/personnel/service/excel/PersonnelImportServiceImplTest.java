@@ -168,7 +168,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"尼日尔", "尼方", "Niger", "NE", "nigerien"})
+    @ValueSource(strings = {"尼日尔", "尼方", "Niger", "NE", "nigerien", "Nigérien", "Nigérienne"})
     void importStoresCanonicalNigerienNationality(String raw) throws Exception {
         var data = roster("Alice", "P1");
         data.put("Nationality", raw);

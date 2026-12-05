@@ -187,7 +187,8 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"尼日尔,Nigerien", "尼方,Nigerien", "Niger,Nigerien", "NE,Nigerien", "nigerien,Nigerien", "CN,Chinese", "中方,Chinese"})
+    @CsvSource({"尼日尔,Nigerien", "尼方,Nigerien", "Niger,Nigerien", "NE,Nigerien", "nigerien,Nigerien", "CN,Chinese", "中方,Chinese",
+            "Nigérien,Nigerien", "Nigérienne,Nigerien"})
     void nationalitySaveFilterAndSummaryUseCanonicalValues(String raw, String expected) {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
         var req = createRequest(12L);
@@ -204,6 +205,19 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals(1L, service.getEmployeePage(page).getTotal());
         var stats = service.getDeptSummary(12L).getGrandStats();
         assertEquals(1, "Chinese".equals(expected) ? stats.getDCn() : stats.getDNi());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Nigérien", "Nigérienne"})
+    void summaryBucketsExistingAccentedNationalityAsNigerien(String nationality) {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", nationality, "ON_DUTY");
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", nationality, "ON_LEAVE");
+        var stats = service.getDeptSummary(12L).getGrandStats();
+        assertEquals(1, stats.getDNi());
+        assertEquals(1, stats.getVNi());
+        assertEquals(0, stats.getDIn());
+        assertEquals(0, stats.getVIn());
     }
 
     @Test
