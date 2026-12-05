@@ -37,7 +37,7 @@ class PersonnelCodeNormalizeUtilsTest {
     void blankValuesBecomeNull(String value) {
         assertNull(PersonnelCodeNormalizeUtils.normalizeNaturalKey(value));
         assertNull(PersonnelCodeNormalizeUtils.normalizeNationality(value));
-        assertNull(PersonnelCodeNormalizeUtils.normalizeDutyStatus(value));
+        assertEquals("STANDBY", PersonnelCodeNormalizeUtils.normalizeDutyStatus(value));
         assertEquals("International", PersonnelCodeNormalizeUtils.normalizeNationalityBucket(value));
         assertNull(PersonnelCodeNormalizeUtils.birthDateFromChinaId(value));
     }
@@ -56,8 +56,9 @@ class PersonnelCodeNormalizeUtilsTest {
     @ParameterizedTest
     @CsvSource({"ON_DUTY,ON_DUTY", "on_duty,ON_DUTY", " on duty ,ON_DUTY", "当班,ON_DUTY", "在岗,ON_DUTY",
             "ON_LEAVE,ON_LEAVE", "on_leave,ON_LEAVE", " on leave ,ON_LEAVE", "休假,ON_LEAVE", "休假中,ON_LEAVE",
-            "STANDBY,STANDBY", " standby ,STANDBY", "待命,STANDBY", " Custom status ,Custom status"})
-    void normalizesDutyCodesAndLabelsWithoutDiscardingUnknownText(String raw, String expected) {
+            "On Vacation,ON_LEAVE", "Vacation,ON_LEAVE", "on_vacation,ON_LEAVE",
+            "STANDBY,STANDBY", " standby ,STANDBY", "待命,STANDBY", " Custom status ,STANDBY"})
+    void normalizesDutyCodesAndLabelsAndDefaultsToStandby(String raw, String expected) {
         assertEquals(expected, PersonnelCodeNormalizeUtils.normalizeDutyStatus(raw));
     }
 

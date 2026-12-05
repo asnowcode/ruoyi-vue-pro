@@ -135,6 +135,20 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"On Vacation,ON_LEAVE", "Vacation,ON_LEAVE", "休假中,ON_LEAVE", "unknown,STANDBY", ",STANDBY"})
+    void importStoresCanonicalDutyStatusOnCreateAndUpdate(String raw, String expected) throws Exception {
+        var data = roster("Alice", "P1");
+        data.put("Status", raw);
+        var file = file(ROSTER_1, 1, List.of(data));
+        assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
+        var saved = employeeMapper.selectList().getFirst();
+        assertEquals(expected, saved.getDutyStatus());
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(saved.getId()).setDutyStatus("ON_DUTY"));
+        assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
+        assertEquals(expected, employeeMapper.selectById(saved.getId()).getDutyStatus());
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {1, 3, 4})
     void adaptsExactRosterHeadersAndNormalizesNationalityAndKeys(int headerRow) throws Exception {
         List<String> headers = switch (headerRow) { case 1 -> ROSTER_1; case 3 -> ROSTER_3; default -> ROSTER_4; };

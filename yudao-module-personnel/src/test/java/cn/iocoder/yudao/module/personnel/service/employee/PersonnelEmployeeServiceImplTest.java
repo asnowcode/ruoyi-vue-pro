@@ -149,6 +149,40 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"On Vacation,ON_LEAVE", "Vacation,ON_LEAVE", "休假中,ON_LEAVE", "当班,ON_DUTY", "unknown,STANDBY", ",STANDBY"})
+    void allFormWritesStoreCanonicalDutyStatus(String raw, String expected) {
+        var req = createRequest(12L);
+        req.setDutyStatus(raw);
+        req.setSiteManagerUserId(7L);
+        var saved = service.getEmployee(service.createEmployee(req));
+        assertEquals(expected, saved.getDutyStatus());
+        var update = updateRequest(saved);
+        update.setDutyStatus(raw);
+        service.updateEmployee(update);
+        assertEquals(expected, service.getEmployee(saved.getId()).getDutyStatus());
+        var site = new PersonnelEmployeeSiteUpdateReqVO();
+        site.setId(saved.getId());
+        site.setDutyStatus(raw);
+        service.siteUpdateEmployee(site);
+        assertEquals(expected, service.getEmployee(saved.getId()).getDutyStatus());
+    }
+
+    @Test
+    void standbyFilterReturnsExactlySummaryStandbyIncludingLegacyValues() {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        for (String duty : java.util.Arrays.asList(null, "", " ", "unknown", "STANDBY", "当班", " on duty ", "ON_DUTY", "On Vacation", "休假", "ON_LEAVE")) {
+            insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", duty);
+        }
+        var expected = service.getDeptSummary(12L).getRecords().stream()
+                .filter(member -> "STANDBY".equals(member.getDutyStatus())).map(member -> member.getId()).sorted().toList();
+        var req = new PersonnelEmployeePageReqVO();
+        req.setDeptId(12L);
+        req.setDutyStatus("STANDBY");
+        assertEquals(expected, service.getEmployeePage(req).getList().stream().map(PersonnelEmployeeDO::getId).sorted().toList());
+        assertEquals(5, expected.size());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"175", "XL", "175 / XL (custom)"})
     void uniformSizeRemainsFreeTextOnCreateAndUpdate(String size) {
         PersonnelEmployeeCreateReqVO req = createRequest(12L);
@@ -352,7 +386,8 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         service.siteUpdateEmployee(req);
 
         PersonnelEmployeeDO saved = service.getEmployee(employee.getId());
-        for (String field : List.of("dutyStatus", "workLocation", "livingCamp", "phoneNo", "remarks",
+        assertEquals("STANDBY", saved.getDutyStatus());
+        for (String field : List.of("workLocation", "livingCamp", "phoneNo", "remarks",
                 "shiftArrivalDate", "vacationDate")) {
             assertNull(cn.hutool.core.util.ReflectUtil.getFieldValue(saved, field), field);
         }
@@ -988,7 +1023,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
 
         PersonnelEmployeeDO saved = employeeMapper.selectById(employee.getId());
         assertEquals("13800000000", saved.getPhoneNo());
-        assertEquals("OFF_DUTY", saved.getDutyStatus());
+        assertEquals("STANDBY", saved.getDutyStatus());
     }
 
     @Test
