@@ -227,6 +227,48 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         assertEquals("PLANT_1", employeeMapper.selectById(saved.getId()).getPlant());
     }
 
+    @Test
+    void rosterUpdateWithoutAreaOrPlantColumnKeepsStoredValues() throws Exception {
+        var existing = employee("Alice", "P1", "E1");
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(existing.getId())
+                .setArea("Goumeri").setPlant("PLANT_1").setDutyStatus("ON_DUTY"));
+
+        var noAreaNoPlant = ROSTER_1.stream().filter(h -> !"Area".equals(h)).toList();
+        var row1 = roster("Alice", "P1");
+        row1.put("Position", "Lead Operator");
+        row1.put("Status", "ON_DUTY");
+        assertTrue(commit(file(noAreaNoPlant, 1, List.of(row1)), "ROSTER_GENERAL").isSuccess());
+        var after1 = employeeMapper.selectById(existing.getId());
+        assertEquals("Goumeri", after1.getArea());
+        assertEquals("PLANT_1", after1.getPlant());
+        assertEquals("Lead Operator", after1.getPosition());
+
+        var plantOnly = new ArrayList<>(noAreaNoPlant);
+        plantOnly.add("Plant");
+        var row2 = roster("Alice", "P1");
+        row2.put("Plant", "PLANT_2");
+        row2.put("Status", "ON_DUTY");
+        assertTrue(commit(file(plantOnly, 1, List.of(row2)), "ROSTER_GENERAL").isSuccess());
+        var after2 = employeeMapper.selectById(existing.getId());
+        assertEquals("Goumeri", after2.getArea());
+        assertEquals("PLANT_1", after2.getPlant());
+
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(existing.getId())
+                .setArea("Niamey").setPlant("PLANT_1"));
+        assertTrue(commit(file(plantOnly, 1, List.of(row2)), "ROSTER_GENERAL").isSuccess());
+        var after3 = employeeMapper.selectById(existing.getId());
+        assertEquals("Niamey", after3.getArea());
+        assertEquals("PLANT_2", after3.getPlant());
+
+        var row4 = roster("Alice", "P1");
+        row4.put("Area", "");
+        row4.put("Status", "ON_DUTY");
+        assertTrue(commit(file(ROSTER_1, 1, List.of(row4)), "ROSTER_GENERAL").isSuccess());
+        var after4 = employeeMapper.selectById(existing.getId());
+        assertNull(after4.getArea());
+        assertEquals("PLANT_2", after4.getPlant());
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {1, 3, 4})
     void adaptsExactRosterHeadersAndNormalizesNationalityAndKeys(int headerRow) throws Exception {
