@@ -16,17 +16,22 @@ import org.apache.ibatis.annotations.Mapper;
 import java.util.Collection;
 import java.util.List;
 
+import static cn.iocoder.yudao.framework.mybatis.core.util.SqlDialectUtils.escapeLike;
+
 @Mapper
 public interface PersonnelEmployeeMapper extends BaseMapperX<PersonnelEmployeeDO> {
 
     default PageResult<PersonnelEmployeeDO> selectEmployeePage(PersonnelEmployeePageReqVO reqVO, Collection<Long> deptIds) {
+        String number = PersonnelCodeNormalizeUtils.normalizeNaturalKey(reqVO.getKeyword());
+        String keyword = StrUtil.isBlank(reqVO.getKeyword()) ? null : "%" + escapeLike(reqVO.getKeyword()) + "%";
         return selectPage(reqVO, new LambdaQueryWrapperX<PersonnelEmployeeDO>()
                 .inIfPresent(PersonnelEmployeeDO::getDeptId, deptIds)
                 .and(StrUtil.isNotBlank(reqVO.getName()), q -> q.like(PersonnelEmployeeDO::getChineseName, reqVO.getName())
                         .or().like(PersonnelEmployeeDO::getEnglishName, reqVO.getName()))
-                .and(StrUtil.isNotBlank(reqVO.getKeyword()), q -> q.like(PersonnelEmployeeDO::getEmployeeNo, reqVO.getKeyword())
-                        .or().like(PersonnelEmployeeDO::getChineseName, reqVO.getKeyword())
-                        .or().like(PersonnelEmployeeDO::getEnglishName, reqVO.getKeyword()))
+                .and(StrUtil.isNotBlank(reqVO.getKeyword()), q -> q
+                        .apply("employee_no LIKE {0} ESCAPE '!'", number == null ? null : "%" + escapeLike(number) + "%")
+                        .or().apply("LOWER(chinese_name) LIKE LOWER({0}) ESCAPE '!'", keyword)
+                        .or().apply("LOWER(english_name) LIKE LOWER({0}) ESCAPE '!'", keyword))
                 .eqIfPresent(PersonnelEmployeeDO::getEmployeeNo, PersonnelCodeNormalizeUtils.normalizeNaturalKey(reqVO.getEmployeeNo()))
                 .eqIfPresent(PersonnelEmployeeDO::getNationality, PersonnelCodeNormalizeUtils.normalizeNationality(reqVO.getNationality()))
                 .eqIfPresent(PersonnelEmployeeDO::getPlant, reqVO.getPlant())
