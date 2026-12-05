@@ -108,6 +108,12 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         when(configApi.getConfigValueByKey("personnel.area.plant-mapping")).thenReturn("{\"Goumeri\":\"PLANT_1\"}");
         when(dictDataApi.getDictDataList("personnel_area")).thenReturn(List.of(
                 new DictDataRespDTO().setValue("Goumeri"), new DictDataRespDTO().setValue("CustomArea")));
+        when(dictDataApi.getDictDataList("personnel_plant")).thenReturn(List.of(
+                new DictDataRespDTO().setValue("PLANT_1").setLabel("一厂"),
+                new DictDataRespDTO().setValue("PLANT_2").setLabel("二厂"),
+                new DictDataRespDTO().setValue("PLANT_3").setLabel("Plant Three"),
+                new DictDataRespDTO().setValue("PLANT_OLD").setLabel("旧厂")
+                        .setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.DISABLE.getStatus())));
     }
 
     @AfterEach
@@ -267,6 +273,35 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         var after4 = employeeMapper.selectById(existing.getId());
         assertNull(after4.getArea());
         assertEquals("PLANT_2", after4.getPlant());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PLANT_1,PLANT_1", "plant_1,PLANT_1", "一厂,PLANT_1", " 一厂 ,PLANT_1", "plant three,PLANT_3"})
+    void importResolvesPlantCodeAndLabelCaseInsensitively(String raw, String expected) throws Exception {
+        var headers = new ArrayList<>(ROSTER_1);
+        headers.add("所属厂区");
+        var data = roster("Alice", "P1");
+        data.put("所属厂区", raw);
+
+        assertTrue(commit(file(headers, 1, List.of(data)), "ROSTER_GENERAL").isSuccess());
+
+        assertEquals(expected, employeeMapper.selectList().getFirst().getPlant());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"未分配厂区", "未知厂区", "BOGUS", "PLANT_OLD", "旧厂"})
+    void importRejectsUnknownOrDisabledPlantTextInPreview(String raw) throws Exception {
+        var headers = new ArrayList<>(ROSTER_1);
+        headers.add("所属厂区");
+        var data = roster("Alice", "P1");
+        data.put("所属厂区", raw);
+        var file = file(headers, 1, List.of(data));
+
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+
+        assertEquals("INVALID", preview.getRows().getFirst().getStatus());
+        assertFalse(service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)).isSuccess());
+        assertEquals(0L, employeeMapper.selectCount());
     }
 
     @ParameterizedTest

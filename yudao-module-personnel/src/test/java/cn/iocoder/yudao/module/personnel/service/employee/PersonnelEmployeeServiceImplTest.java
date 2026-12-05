@@ -110,6 +110,14 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         when(dictDataApi.getDictDataList("personnel_area")).thenReturn(
                 List.of("Goumeri", "Sokor", "Faringa", "Koulele", "Dibeilla", "CustomArea").stream()
                         .map(value -> new cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO().setValue(value)).toList());
+        doAnswer(call -> {
+            java.util.Collection<String> values = call.getArgument(1);
+            if (!Set.of("PLANT_1", "PLANT_2", "PLANT_3").containsAll(values)) {
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(
+                        cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.DICT_DATA_NOT_EXISTS);
+            }
+            return null;
+        }).when(dictDataApi).validateDictDataList(eq("personnel_plant"), anyCollection());
     }
 
     @AfterEach
@@ -285,6 +293,28 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
             filter.setPlant(expected);
             assertEquals(1L, service.getEmployeePage(filter).getTotal());
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"BOGUS", "一厂", "未分配厂区"})
+    void formCreateAndUpdateRejectUnknownPlantCode(String badPlant) {
+        var create = createRequest(12L);
+        create.setArea("Niamey");
+        create.setPlant(badPlant);
+        assertCode(1_055_100_016, () -> service.createEmployee(create));
+
+        var saved = service.getEmployee(service.createEmployee(createRequest(12L)));
+        var update = updateRequest(saved);
+        update.setArea("Niamey");
+        update.setPlant(badPlant);
+        assertCode(1_055_100_016, () -> service.updateEmployee(update));
+        assertEquals("PLANT_1", service.getEmployee(saved.getId()).getPlant());
+
+        doThrow(cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(
+                cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.DICT_DATA_NOT_ENABLE, "二厂"))
+                .when(dictDataApi).validateDictDataList("personnel_plant", List.of("PLANT_2"));
+        update.setPlant("PLANT_2");
+        assertCode(1_055_100_016, () -> service.updateEmployee(update));
     }
 
     @Test
