@@ -78,6 +78,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         accessGuard.assertCanCreateEmployee(reqVO.getDeptId(), reqVO.getSiteManagerUserId());
         validateOrganization(reqVO.getDeptId(), null, reqVO.getSiteManagerUserId());
         PersonnelEmployeeDO employee = BeanUtils.toBean(reqVO, PersonnelEmployeeDO.class);
+        PersonnelCodeNormalizeUtils.normalizeCodes(employee);
         normalize(employee);
         employee.setEmploymentStatus(EmploymentStatusEnum.ACTIVE.getStatus());
         if (employee.getSex() == null) {
@@ -117,7 +118,6 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     public void siteUpdateEmployee(PersonnelEmployeeSiteUpdateReqVO reqVO) {
         PersonnelEmployeeDO old = accessGuard.assertCanSiteEditEmployee(reqVO.getId());
         PersonnelEmployeeDO update = toFormUpdate(reqVO, old);
-        update.setDutyStatus(StrUtil.trimToNull(update.getDutyStatus()));
         update.setWorkLocation(StrUtil.trimToNull(update.getWorkLocation()));
         update.setLivingCamp(StrUtil.trimToNull(update.getLivingCamp()));
         update.setPhoneNo(StrUtil.trimToNull(update.getPhoneNo()));
@@ -275,8 +275,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             member.setDeptPath(paths.get(employee.getDeptId()));
             member.setPlant(plantId);
             member.setArea(areaName);
-            String duty = PersonnelCodeNormalizeUtils.normalizeDutyStatus(employee.getDutyStatus());
-            member.setDutyStatus("ON_DUTY".equals(duty) || "ON_LEAVE".equals(duty) ? duty : "STANDBY");
+            member.setDutyStatus(PersonnelCodeNormalizeUtils.normalizeDutyStatus(employee.getDutyStatus()));
             result.getRecords().add(member);
             Plant plant = plants.computeIfAbsent(plantId, id -> {
                 Plant value = new Plant();
@@ -479,6 +478,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
 
     private PersonnelEmployeeDO toFormUpdate(Object form, PersonnelEmployeeDO old) {
         PersonnelEmployeeDO update = BeanUtils.toBean(form, PersonnelEmployeeDO.class);
+        PersonnelCodeNormalizeUtils.normalizeCodes(update);
         update.setPhoneNo(StrUtil.trimToNull(update.getPhoneNo()));
         update.setPassportNo(PersonnelSensitiveFieldUtils.keepStoredIfMasked(update.getPassportNo(), old.getPassportNo()));
         return update;

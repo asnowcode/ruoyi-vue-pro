@@ -22,6 +22,8 @@ import static cn.iocoder.yudao.framework.mybatis.core.util.SqlDialectUtils.escap
 public interface PersonnelEmployeeMapper extends BaseMapperX<PersonnelEmployeeDO> {
 
     default PageResult<PersonnelEmployeeDO> selectEmployeePage(PersonnelEmployeePageReqVO reqVO, Collection<Long> deptIds) {
+        String duty = PersonnelCodeNormalizeUtils.normalizeDutyStatus(reqVO.getDutyStatus());
+        List<String> dutyAliases = PersonnelCodeNormalizeUtils.dutyStatusAliases(duty);
         String number = PersonnelCodeNormalizeUtils.normalizeNaturalKey(reqVO.getKeyword());
         String keyword = StrUtil.isBlank(reqVO.getKeyword()) ? null : "%" + escapeLike(reqVO.getKeyword()) + "%";
         return selectPage(reqVO, new LambdaQueryWrapperX<PersonnelEmployeeDO>()
@@ -37,8 +39,11 @@ public interface PersonnelEmployeeMapper extends BaseMapperX<PersonnelEmployeeDO
                 .eqIfPresent(PersonnelEmployeeDO::getPlant, reqVO.getPlant())
                 .eqIfPresent(PersonnelEmployeeDO::getArea, reqVO.getArea())
                 .eqIfPresent(PersonnelEmployeeDO::getEmploymentStatus, reqVO.getEmploymentStatus())
-                .eqIfPresent(PersonnelEmployeeDO::getDutyStatus, reqVO.getDutyStatus())
                 .eqIfPresent(PersonnelEmployeeDO::getSiteManagerUserId, reqVO.getSiteManagerUserId())
+                .apply(StrUtil.isNotBlank(reqVO.getDutyStatus()), "COALESCE(UPPER(TRIM(duty_status)), '') "
+                        + ("STANDBY".equals(duty) ? "NOT IN" : "IN") + " ("
+                        + java.util.stream.IntStream.range(0, dutyAliases.size()).mapToObj(index -> "{" + index + "}")
+                                .collect(java.util.stream.Collectors.joining(", ")) + ")", dutyAliases.toArray())
                 .orderByDesc(PersonnelEmployeeDO::getId));
     }
 

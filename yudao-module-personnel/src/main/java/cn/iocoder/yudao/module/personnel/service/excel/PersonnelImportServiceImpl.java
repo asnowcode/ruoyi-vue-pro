@@ -287,6 +287,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     try {
                         PersonnelEmployeeDO employee = cn ? report.adaptEmployee(cells) : roster.adapt(cells);
                         row.setEmployee(employee);
+                        PersonnelCodeNormalizeUtils.normalizeCodes(employee);
                         employee.setEmployeeNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getEmployeeNo()));
                         employee.setChinaIdNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getChinaIdNo()));
                         validateChinaIdChecksum(employee.getChinaIdNo());

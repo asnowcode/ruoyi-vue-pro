@@ -7,6 +7,8 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import java.util.List;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
 
 public final class PersonnelCodeNormalizeUtils {
 
@@ -33,17 +35,26 @@ public final class PersonnelCodeNormalizeUtils {
         };
     }
 
-    public static String normalizeDutyStatus(String value) {
-        String status = StrUtil.trimToNull(value);
-        if (status == null) {
-            return null;
-        }
-        return switch (status.toUpperCase(Locale.ROOT)) {
-            case "ON_DUTY", "ON DUTY", "当班", "在岗" -> "ON_DUTY";
-            case "ON_LEAVE", "ON LEAVE", "休假", "休假中" -> "ON_LEAVE";
-            case "STANDBY", "待命" -> "STANDBY";
-            default -> status;
+    public static void normalizeCodes(PersonnelEmployeeDO employee) {
+        employee.setDutyStatus(normalizeDutyStatus(employee.getDutyStatus()));
+    }
+
+    public static List<String> dutyStatusAliases(String status) {
+        return switch (status) {
+            case "ON_DUTY" -> List.of("ON_DUTY", "ON DUTY", "当班", "在岗");
+            case "ON_LEAVE" -> List.of("ON_LEAVE", "ON LEAVE", "ON_VACATION", "ON VACATION", "VACATION", "休假", "休假中");
+            default -> java.util.stream.Stream.concat(dutyStatusAliases("ON_DUTY").stream(), dutyStatusAliases("ON_LEAVE").stream()).toList();
         };
+    }
+
+    public static String normalizeDutyStatus(String value) {
+        String status = StrUtil.blankToDefault(StrUtil.trim(value), "").toUpperCase(Locale.ROOT);
+        for (String canonical : List.of("ON_DUTY", "ON_LEAVE")) {
+            if (dutyStatusAliases(canonical).contains(status)) {
+                return canonical;
+            }
+        }
+        return "STANDBY";
     }
 
     public static String normalizeNationalityBucket(String value) {
