@@ -13,7 +13,8 @@ SELECT id, name, permission, type, sort, parent_id, path, icon, component, compo
        0, true, true, true, 'admin', CURRENT_TIMESTAMP, 'admin', CURRENT_TIMESTAMP, 0
 FROM (VALUES
     (50101, '人员管理', '', 1, 3, 0, '/personnel', 'lucide:users', NULL, NULL),
-    (50110, '人员花名册', '', 2, 1, 50101, 'employee', 'lucide:contact', 'personnel/employee/index', 'PersonnelEmployee'),
+    (50105, '人员列表', '', 2, 1, 50101, 'departments', 'lucide:layout-list', 'personnel/department/index', 'PersonnelDepartment'),
+    (50110, '人员花名册', '', 2, 2, 50101, 'employee', 'lucide:contact', 'personnel/employee/index', 'PersonnelEmployee'),
     (50111, '查询人员', 'personnel:employee:query', 3, 1, 50110, '', '', NULL, NULL),
     (50112, '查看敏感信息', 'personnel:employee:query-sensitive', 3, 2, 50110, '', '', NULL, NULL),
     (50113, '新增人员', 'personnel:employee:create', 3, 3, 50110, '', '', NULL, NULL),
@@ -27,10 +28,13 @@ FROM (VALUES
     (50121, '导出中方报表', 'personnel:employee:export-cn-report', 3, 11, 50110, '', '', NULL, NULL),
     (50122, '管理系统账号', 'personnel:employee:manage-account', 3, 12, 50110, '', '', NULL, NULL),
     (50123, '指派现场经理', 'personnel:employee:assign-manager', 3, 13, 50110, '', '', NULL, NULL),
-    (50130, '中方人员档案', '', 2, 2, 50101, 'cn-profile', 'lucide:contact-round', 'personnel/cn-profile/index', 'PersonnelCnProfile'),
+    (50124, '导出脱敏花名册', 'personnel:employee:export', 3, 14, 50110, '', '', NULL, NULL),
+    (50125, '导出全量明文花名册', 'personnel:employee:export-sensitive', 3, 15, 50110, '', '', NULL, NULL),
+    (50126, '导出部门汇总表', 'personnel:employee:export-dept-summary', 3, 16, 50110, '', '', NULL, NULL),
+    (50130, '中方人员档案', '', 2, 3, 50101, 'cn-profile', 'lucide:contact-round', 'personnel/cn-profile/index', 'PersonnelCnProfile'),
     (50131, '查询中方档案', 'personnel:cn-profile:query', 3, 1, 50130, '', '', NULL, NULL),
     (50132, '保存中方档案', 'personnel:cn-profile:save', 3, 2, 50130, '', '', NULL, NULL),
-    (50140, '签证许可台账', '', 2, 3, 50101, 'visa-permit', 'lucide:book-open', 'personnel/visa-permit/index', 'PersonnelVisaPermit'),
+    (50140, '签证许可台账', '', 2, 4, 50101, 'visa-permit', 'lucide:book-open', 'personnel/visa-permit/index', 'PersonnelVisaPermit'),
     (50141, '查询签证许可', 'personnel:visa:query', 3, 1, 50140, '', '', NULL, NULL),
     (50142, '新增签证许可', 'personnel:visa:create', 3, 2, 50140, '', '', NULL, NULL),
     (50143, '编辑签证许可', 'personnel:visa:update', 3, 3, 50140, '', '', NULL, NULL),
@@ -73,11 +77,11 @@ FROM (VALUES
     (50112, 2, '尼日尔', 'Nigerien', 'personnel_nationality', ''),
     (50113, 1, '一厂', 'PLANT_1', 'personnel_plant', ''),
     (50114, 2, '二厂', 'PLANT_2', 'personnel_plant', ''),
-    (50115, 1, 'A 区', 'A', 'personnel_area', ''),
-    (50116, 2, 'B 区', 'B', 'personnel_area', ''),
-    (50117, 3, 'C 区', 'C', 'personnel_area', ''),
-    (50118, 4, 'D 区', 'D', 'personnel_area', ''),
-    (50119, 5, 'E 区', 'E', 'personnel_area', ''),
+    (50115, 1, 'Goumeri', 'Goumeri', 'personnel_area', ''),
+    (50116, 2, 'Sokor', 'Sokor', 'personnel_area', ''),
+    (50117, 3, 'Faringa', 'Faringa', 'personnel_area', ''),
+    (50118, 4, 'Koulele', 'Koulele', 'personnel_area', ''),
+    (50119, 5, 'Dibeilla', 'Dibeilla', 'personnel_area', ''),
     -- 营地值直接同步至中方上报营地，保留可读名称。
     (50120, 1, '一厂营地', '一厂营地', 'personnel_living_camp', ''),
     (50121, 2, '二厂营地', '二厂营地', 'personnel_living_camp', ''),
@@ -108,7 +112,7 @@ VALUES (50101, '签证到期预警', 'personnel_visa_expiry_alert', '系统预�
 
 INSERT INTO infra_config (id, category, type, name, config_key, value, visible, creator, create_time, updater, update_time, deleted)
 VALUES (50101, 'personnel', 1, '人员大区与厂区映射', 'personnel.area.plant-mapping',
-        '{"A":"PLANT_1","B":"PLANT_1","C":"PLANT_1","D":"PLANT_2","E":"PLANT_2"}', false,
+        '{"Goumeri":"PLANT_1","Sokor":"PLANT_1","Faringa":"PLANT_1","Koulele":"PLANT_2","Dibeilla":"PLANT_2"}', false,
         'admin', CURRENT_TIMESTAMP, 'admin', CURRENT_TIMESTAMP, 0);
 
 INSERT INTO infra_job (id, name, status, handler_name, handler_param, cron_expression, retry_count, retry_interval, monitor_timeout, creator, create_time, updater, update_time, deleted)

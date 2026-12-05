@@ -88,7 +88,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
         when(permissionApi.hasAnyPermissions(eq(7L), any(String.class))).thenReturn(true);
         when(configApi.getConfigValueByKey("personnel.area.plant-mapping"))
-                .thenReturn("{\"A\":\"PLANT_1\",\"D\":\"PLANT_2\"}");
+                .thenReturn("{\"Goumeri\":\"PLANT_1\",\"Sokor\":\"PLANT_1\",\"Faringa\":\"PLANT_1\",\"Koulele\":\"PLANT_2\",\"Dibeilla\":\"PLANT_2\"}");
         when(deptApi.getChildDeptList(anyLong())).thenReturn(List.of());
         when(deptApi.getParentDeptList(anyLong())).thenReturn(List.of());
     }
@@ -125,6 +125,15 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         verifyNoInteractions(roleApi);
     }
 
+    @ParameterizedTest
+    @CsvSource({"Goumeri,PLANT_1", "Sokor,PLANT_1", "Faringa,PLANT_1", "Koulele,PLANT_2", "Dibeilla,PLANT_2"})
+    void derivesPlantForRealAreas(String area, String plant) {
+        PersonnelEmployeeCreateReqVO req = createRequest(12L);
+        req.setArea(area);
+
+        assertEquals(plant, service.getEmployee(service.createEmployee(req)).getPlant());
+    }
+
     @Test
     void snowflakeNormalizationAndPlantDerivation() {
         PersonnelEmployeeCreateReqVO req = createRequest(12L);
@@ -141,7 +150,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals("ACTIVE", saved.getEmploymentStatus());
         assertEquals(0, saved.getSex());
         PersonnelEmployeeUpdateReqVO update = updateRequest(saved);
-        update.setArea("D");
+        update.setArea("Koulele");
         service.updateEmployee(update);
         assertEquals("PLANT_2", service.getEmployee(id).getPlant());
         update.setArea("UNKNOWN");
@@ -954,7 +963,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         req.setDeptId(deptId);
         req.setEnglishName("Test Employee");
         req.setNationality("Chinese");
-        req.setArea("A");
+        req.setArea("Goumeri");
         return req;
     }
 

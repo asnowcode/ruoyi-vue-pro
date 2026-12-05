@@ -105,7 +105,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         when(dictDataApi.getDictDataList("personnel_cn_attribute"))
                 .thenReturn(List.of(new DictDataRespDTO().setValue("CNPC").setLabel("中石油"),
                         new DictDataRespDTO().setValue("NON_CNPC").setLabel("非中石油")));
-        when(configApi.getConfigValueByKey("personnel.area.plant-mapping")).thenReturn("{\"Agadem\":\"Plant-A\"}");
+        when(configApi.getConfigValueByKey("personnel.area.plant-mapping")).thenReturn("{\"Goumeri\":\"PLANT_1\"}");
     }
 
     @AfterEach
@@ -141,8 +141,8 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         Map<String, String> data = roster("Alice", " p - 123 ");
         data.put("No.", "42");
         data.put("Nationality", " CN ");
-        data.put("Area", "Agadem");
-        data.put("Location", "Agadem");
+        data.put("Area", "Goumeri");
+        data.put("Location", "Goumeri");
         data.put("Living Camp", "Camp A");
         data.put("LivingCamp", "Camp A");
         data.put("China I.D. No.", "110105199001010010");
@@ -162,7 +162,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         assertEquals("110105199001010010", employee.getChinaIdNo());
         assertNull(employee.getLocalIdNo());
         assertNull(employee.getEmployeeNo());
-        assertEquals("Plant-A", employee.getPlant());
+        assertEquals("PLANT_1", employee.getPlant());
         assertEquals("Camp A", employee.getLivingCamp());
         assertEquals(LocalDate.of(2026, 3, 4), employee.getShiftArrivalDate());
         assertEquals(headerRow == 1 ? "Passed" : null, employee.getOverseasSecurityTraining());
