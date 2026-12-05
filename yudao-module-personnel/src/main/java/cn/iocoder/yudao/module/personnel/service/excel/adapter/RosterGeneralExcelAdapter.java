@@ -23,6 +23,7 @@ public class RosterGeneralExcelAdapter {
         employee.setEnglishName(value(row, "English Name"));
         employee.setNationality(PersonnelCodeNormalizeUtils.normalizeNationality(value(row, "Nationality")));
         employee.setArea(value(row, "Area", "Location"));
+        employee.setPlant(value(row, "Plant", "所属厂区"));
         employee.setPosition(value(row, "Position"));
         if (row.keySet().stream().map(RosterGeneralExcelAdapter::normalizeHeader)
                 .anyMatch(header -> java.util.List.of("duty status", "排班/当班状态", "status").contains(header))) {

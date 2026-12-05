@@ -86,9 +86,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         if (employee.getSex() == null) {
             employee.setSex(0);
         }
-        if (employee.getPlant() == null) {
-            employee.setPlant(derivePlant(employee.getArea()));
-        }
+        employee.setPlant(derivePlant(employee.getArea(), employee.getPlant()));
         validateNaturalKeys(employee);
         employeeMapper.insert(employee);
         return employee.getId();
@@ -103,10 +101,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         validateOrganization(reqVO.getDeptId(), old.getSiteManagerUserId(), reqVO.getSiteManagerUserId());
         PersonnelEmployeeDO update = toFormUpdate(reqVO, old);
         normalize(update);
-        if (!Objects.equals(old.getArea(), update.getArea())
-                && (update.getPlant() == null || Objects.equals(old.getPlant(), update.getPlant()))) {
-            update.setPlant(derivePlant(update.getArea()));
-        }
+        update.setPlant(derivePlant(update.getArea(), update.getPlant()));
         validateNaturalKeys(update);
         updateForm(update, PersonnelEmployeeUpdateReqVO.class);
         syncCamp(old, update.getNationality(), update.getLivingCamp());
@@ -120,6 +115,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     public void siteUpdateEmployee(PersonnelEmployeeSiteUpdateReqVO reqVO) {
         PersonnelEmployeeDO old = accessGuard.assertCanSiteEditEmployee(reqVO.getId());
         PersonnelEmployeeDO update = toFormUpdate(reqVO, old);
+        update.setPlant(derivePlant(old.getArea(), old.getPlant()));
         update.setWorkLocation(StrUtil.trimToNull(update.getWorkLocation()));
         update.setLivingCamp(StrUtil.trimToNull(update.getLivingCamp()));
         update.setPhoneNo(StrUtil.trimToNull(update.getPhoneNo()));
@@ -263,10 +259,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         }
         for (PersonnelEmployeeDO employee : employees) {
             String areaName = StrUtil.blankToDefault(StrUtil.trimToNull(employee.getArea()), "未分配片区");
-            String plantId = StrUtil.trimToNull(employee.getPlant());
-            if (plantId == null) {
-                plantId = (String) areaPlants.get(areaName);
-            }
+            String plantId = PersonnelCodeNormalizeUtils.derivePlant(employee.getArea(), employee.getPlant(), areaPlants);
             plantId = StrUtil.blankToDefault(plantId, "UNASSIGNED");
             Long teamId = teamIds.get(employee.getDeptId());
             String teamName = Objects.equals(teamId, deptId) ? "直属人员" : departments.get(teamId).getName();
@@ -505,12 +498,9 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         employee.setPlant(StrUtil.trimToNull(employee.getPlant()));
     }
 
-    private String derivePlant(String area) {
+    private String derivePlant(String area, String plant) {
         String mapping = configApi.getConfigValueByKey("personnel.area.plant-mapping");
-        if (StrUtil.isBlank(mapping) || area == null) {
-            return null;
-        }
-        return (String) JsonUtils.parseMap(mapping).get(area);
+        return PersonnelCodeNormalizeUtils.derivePlant(area, plant, StrUtil.isBlank(mapping) ? Map.of() : JsonUtils.parseMap(mapping));
     }
 
     private void validateNaturalKeys(PersonnelEmployeeDO employee) {

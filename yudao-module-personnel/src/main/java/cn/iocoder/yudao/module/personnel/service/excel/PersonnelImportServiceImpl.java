@@ -207,13 +207,15 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         if (!response.getConflicts().isEmpty()) {
             return response;
         }
+        String plantConfig = configApi.getConfigValueByKey("personnel.area.plant-mapping");
+        Map<String, Object> plants = StrUtil.isBlank(plantConfig) ? Map.of() : JsonUtils.parseMap(plantConfig);
         for (ImportRow row : rows) {
             if (row.isSkip()) {
                 response.setSkipped(response.getSkipped() + 1);
                 continue;
             }
             try {
-                write(row, matches);
+                write(row, matches, plants);
             } catch (DataIntegrityViolationException ex) {
                 TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
                 response.setCreated(0);
@@ -253,8 +255,6 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 attributes.put(dict.getValue(), dict.getValue());
             }
         }
-        String plantConfig = configApi.getConfigValueByKey("personnel.area.plant-mapping");
-        Map<String, Object> plants = StrUtil.isBlank(plantConfig) ? Map.of() : JsonUtils.parseMap(plantConfig);
         var areas = dictDataApi.getDictDataList("personnel_area");
         try (InputStream stream = file.getInputStream()) {
             FesodSheet.read(stream, new ReadListener<Map<Integer, String>>() {
@@ -294,7 +294,6 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                         validateChinaIdChecksum(employee.getChinaIdNo());
                         employee.setPassportNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getPassportNo()));
                         employee.setLocalIdNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getLocalIdNo()));
-                        employee.setPlant(employee.getArea() == null ? null : (String) plants.get(employee.getArea()));
                         row.setDeptName(deptName);
                         if (cn) {
                             PersonnelEmployeeCnProfileDO profile = report.adaptProfile(cells);
@@ -479,9 +478,14 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         }
     }
 
-    private void write(ImportRow row, MatchData data) {
+    private void write(ImportRow row, MatchData data, Map<String, Object> plants) {
         PersonnelEmployeeDO employee = row.getEmployee();
         PersonnelEmployeeDO target = row.getMatched();
+        if (target != null && row.getProfile() != null) {
+            employee.setArea(target.getArea());
+            employee.setPlant(target.getPlant());
+        }
+        employee.setPlant(PersonnelCodeNormalizeUtils.derivePlant(employee.getArea(), employee.getPlant(), plants));
         if (target == null) {
             employee.setDutyStatus(PersonnelCodeNormalizeUtils.normalizeDutyStatus(employee.getDutyStatus()));
             employee.setEmploymentStatus("ACTIVE");
@@ -497,7 +501,10 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     ReflectUtil.setFieldValue(employee, field, null);
                 }
             }
-            employeeMapper.updateById(employee);
+            employeeMapper.update(employee, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<PersonnelEmployeeDO>()
+                    .eq(PersonnelEmployeeDO::getId, employee.getId())
+                    .set(employee.getArea() == null, PersonnelEmployeeDO::getArea, null)
+                    .set(employee.getPlant() == null, PersonnelEmployeeDO::getPlant, null));
             Integer sex = Integer.valueOf(0).equals(employee.getSex()) ? null : employee.getSex();
             if (target.getUserId() != null && (!Objects.equals(target.getDeptId(), employee.getDeptId())
                     || sex != null && !Objects.equals(target.getSex(), sex))) {

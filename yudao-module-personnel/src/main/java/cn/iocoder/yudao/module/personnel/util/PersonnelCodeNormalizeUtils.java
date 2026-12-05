@@ -47,6 +47,11 @@ public final class PersonnelCodeNormalizeUtils {
                 .filter(value -> value.equalsIgnoreCase(area)).findFirst().orElse(area));
     }
 
+    public static String derivePlant(String area, String plant, java.util.Map<String, ?> areaPlants) {
+        String mapped = StrUtil.isBlank(area) ? null : (String) areaPlants.get(area.trim());
+        return StrUtil.isNotBlank(mapped) ? mapped : StrUtil.trimToNull(plant);
+    }
+
     public static List<String> dutyStatusAliases(String status) {
         return switch (status) {
             case "ON_DUTY" -> List.of("ON_DUTY", "ON DUTY", "当班", "在岗");
