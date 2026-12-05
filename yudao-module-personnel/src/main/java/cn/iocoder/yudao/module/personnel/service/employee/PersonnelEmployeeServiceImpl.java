@@ -71,6 +71,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     @Resource private RoleApi roleApi;
     @Resource private ConfigApi configApi;
     @Resource private PermissionCommonApi permissionApi;
+    @Resource private cn.iocoder.yudao.module.system.api.dict.DictDataApi dictDataApi;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -78,7 +79,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         accessGuard.assertCanCreateEmployee(reqVO.getDeptId(), reqVO.getSiteManagerUserId());
         validateOrganization(reqVO.getDeptId(), null, reqVO.getSiteManagerUserId());
         PersonnelEmployeeDO employee = BeanUtils.toBean(reqVO, PersonnelEmployeeDO.class);
-        PersonnelCodeNormalizeUtils.normalizeCodes(employee);
+        PersonnelCodeNormalizeUtils.normalizeCodes(employee, dictDataApi.getDictDataList("personnel_area"));
         normalize(employee);
         employee.setEmploymentStatus(EmploymentStatusEnum.ACTIVE.getStatus());
         if (employee.getSex() == null) {
@@ -478,7 +479,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
 
     private PersonnelEmployeeDO toFormUpdate(Object form, PersonnelEmployeeDO old) {
         PersonnelEmployeeDO update = BeanUtils.toBean(form, PersonnelEmployeeDO.class);
-        PersonnelCodeNormalizeUtils.normalizeCodes(update);
+        PersonnelCodeNormalizeUtils.normalizeCodes(update, dictDataApi.getDictDataList("personnel_area"));
         update.setPhoneNo(StrUtil.trimToNull(update.getPhoneNo()));
         update.setPassportNo(PersonnelSensitiveFieldUtils.keepStoredIfMasked(update.getPassportNo(), old.getPassportNo()));
         return update;
@@ -504,7 +505,6 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
                 || StrUtil.length(employee.getLocalIdNo()) > 64 || StrUtil.length(employee.getChinaIdNo()) > 32) {
             throw exception(EMPLOYEE_NATURAL_KEY_TOO_LONG);
         }
-        employee.setArea(StrUtil.trimToNull(employee.getArea()));
         employee.setPlant(StrUtil.trimToNull(employee.getPlant()));
     }
 

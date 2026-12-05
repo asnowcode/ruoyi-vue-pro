@@ -36,9 +36,13 @@ public final class PersonnelCodeNormalizeUtils {
         };
     }
 
-    public static void normalizeCodes(PersonnelEmployeeDO employee) {
+    public static void normalizeCodes(PersonnelEmployeeDO employee,
+            List<cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO> areas) {
         employee.setNationality(normalizeNationality(employee.getNationality()));
         employee.setDutyStatus(normalizeDutyStatus(employee.getDutyStatus()));
+        String area = StrUtil.trimToNull(employee.getArea());
+        employee.setArea(area == null ? null : areas.stream().map(dict -> dict.getValue())
+                .filter(value -> value.equalsIgnoreCase(area)).findFirst().orElse(area));
     }
 
     public static List<String> dutyStatusAliases(String status) {

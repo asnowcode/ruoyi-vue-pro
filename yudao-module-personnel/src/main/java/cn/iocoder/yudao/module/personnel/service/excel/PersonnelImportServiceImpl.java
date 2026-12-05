@@ -255,6 +255,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         }
         String plantConfig = configApi.getConfigValueByKey("personnel.area.plant-mapping");
         Map<String, Object> plants = StrUtil.isBlank(plantConfig) ? Map.of() : JsonUtils.parseMap(plantConfig);
+        var areas = dictDataApi.getDictDataList("personnel_area");
         try (InputStream stream = file.getInputStream()) {
             FesodSheet.read(stream, new ReadListener<Map<Integer, String>>() {
                 private Map<Integer, String> headers;
@@ -287,7 +288,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     try {
                         PersonnelEmployeeDO employee = cn ? report.adaptEmployee(cells) : roster.adapt(cells);
                         row.setEmployee(employee);
-                        PersonnelCodeNormalizeUtils.normalizeCodes(employee);
+                        PersonnelCodeNormalizeUtils.normalizeCodes(employee, areas);
                         employee.setEmployeeNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getEmployeeNo()));
                         employee.setChinaIdNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getChinaIdNo()));
                         validateChinaIdChecksum(employee.getChinaIdNo());
