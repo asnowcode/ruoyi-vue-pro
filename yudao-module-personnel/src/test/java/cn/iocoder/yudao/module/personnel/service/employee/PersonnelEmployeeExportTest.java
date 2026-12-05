@@ -1,6 +1,5 @@
 package cn.iocoder.yudao.module.personnel.service.employee;
 
-import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
@@ -34,14 +33,12 @@ class PersonnelEmployeeExportTest extends BaseMockitoUnitTest {
     @InjectMocks private PersonnelEmployeeServiceImpl service;
     @Mock private PersonnelEmployeeMapper employeeMapper;
     @Mock private PersonnelAccessGuard accessGuard;
-    @Mock private PermissionCommonApi permissionApi;
     @Mock private DeptApi deptApi;
     @Mock private cn.iocoder.yudao.module.infra.api.config.ConfigApi configApi;
 
     @ParameterizedTest
     @CsvSource({"false,10001,1", "true,10001,1", "false,10000,10001", "true,10000,10001"})
     void rosterCapRejectsOverflowBeforeOutput(boolean sensitive, long total, int loaded) throws Exception {
-        when(permissionApi.hasAnyPermissions(any(), anyString())).thenReturn(true);
         when(employeeMapper.selectEmployeePage(any(), isNull())).thenReturn(
                 new PageResult<>(Collections.nCopies(loaded, new PersonnelEmployeeDO()), total));
         var response = new MockHttpServletResponse();
@@ -60,7 +57,6 @@ class PersonnelEmployeeExportTest extends BaseMockitoUnitTest {
     @ParameterizedTest
     @CsvSource({"false,0", "true,0", "false,10000", "true,10000"})
     void rosterCapAllowsEmptyAndExactLimit(boolean sensitive, int count) throws Exception {
-        when(permissionApi.hasAnyPermissions(any(), anyString())).thenReturn(true);
         when(employeeMapper.selectEmployeePage(any(), isNull())).thenReturn(new PageResult<>(
                 Collections.nCopies(count, new PersonnelEmployeeDO().setDeptId(12L)), (long) count));
         if (count > 0) {
@@ -77,7 +73,6 @@ class PersonnelEmployeeExportTest extends BaseMockitoUnitTest {
 
     @Test
     void summaryCapStopsAt10001RowsBeforeOutput() {
-        when(permissionApi.hasAnyPermissions(any(), anyString())).thenReturn(true);
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Synthetic"));
         when(deptApi.getChildDeptList(12L)).thenReturn(List.of());
         when(deptApi.getParentDeptList(12L)).thenReturn(List.of());
@@ -96,7 +91,6 @@ class PersonnelEmployeeExportTest extends BaseMockitoUnitTest {
     @ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(ints = {0, 10000})
     void summaryCapAllowsEmptyAndExactLimit(int count) throws Exception {
-        when(permissionApi.hasAnyPermissions(any(), anyString())).thenReturn(true);
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Synthetic"));
         when(deptApi.getChildDeptList(12L)).thenReturn(List.of());
         when(deptApi.getParentDeptList(12L)).thenReturn(List.of());
@@ -113,6 +107,8 @@ class PersonnelEmployeeExportTest extends BaseMockitoUnitTest {
     @ParameterizedTest
     @CsvSource({"roster", "summary"})
     void defaultAndSummaryExportPermissionsAreEnforcedInService(String endpoint) {
+        String permission = "summary".equals(endpoint) ? "personnel:employee:export-dept-summary" : "personnel:employee:export";
+        doThrow(new ServiceException(EMPLOYEE_WRITE_ACCESS_DENIED)).when(accessGuard).assertPermission(permission);
         var response = new MockHttpServletResponse();
         var error = assertThrows(ServiceException.class, () -> {
             if ("summary".equals(endpoint)) service.exportDeptSummary(12L, response);

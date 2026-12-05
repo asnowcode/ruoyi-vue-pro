@@ -328,7 +328,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     @LogRecord(type = PERSONNEL_EMPLOYEE_TYPE, subType = PERSONNEL_EMPLOYEE_EXPORT_DEPT_SUMMARY_SUB_TYPE,
             bizNo = "{{#deptId}}", success = "导出部门人员汇总，部门编号：{{#deptId}}")
     public void exportDeptSummary(Long deptId, HttpServletResponse response) throws IOException {
-        assertExportPermission("personnel:employee:export-dept-summary");
+        accessGuard.assertPermission("personnel:employee:export-dept-summary");
         PersonnelEmployeeExportUtils.writeDeptSummary(
                 response, getDeptSummary(deptId, 10_001));
     }
@@ -337,7 +337,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     @LogRecord(type = PERSONNEL_EMPLOYEE_TYPE, subType = PERSONNEL_EMPLOYEE_EXPORT_SUB_TYPE,
             bizNo = "0", success = "导出脱敏人员花名册")
     public void exportEmployees(PersonnelEmployeePageReqVO reqVO, HttpServletResponse response) throws IOException {
-        assertExportPermission("personnel:employee:export");
+        accessGuard.assertPermission("personnel:employee:export");
         exportRoster(reqVO, response, false);
     }
 
@@ -345,15 +345,9 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     @LogRecord(type = PERSONNEL_EMPLOYEE_TYPE, subType = PERSONNEL_EMPLOYEE_EXPORT_SENSITIVE_SUB_TYPE,
             bizNo = "0", success = "导出全量明文人员花名册")
     public void exportSensitiveEmployees(PersonnelEmployeePageReqVO reqVO, HttpServletResponse response) throws IOException {
-        assertExportPermission("personnel:employee:export-sensitive");
-        assertExportPermission("personnel:employee:query-sensitive");
+        accessGuard.assertPermission("personnel:employee:export-sensitive");
+        accessGuard.assertPermission("personnel:employee:query-sensitive");
         exportRoster(reqVO, response, true);
-    }
-
-    private void assertExportPermission(String permission) {
-        if (!permissionApi.hasAnyPermissions(SecurityFrameworkUtils.getLoginUserId(), permission)) {
-            throw exception(EMPLOYEE_WRITE_ACCESS_DENIED);
-        }
     }
 
     private void exportRoster(PersonnelEmployeePageReqVO reqVO, HttpServletResponse response,

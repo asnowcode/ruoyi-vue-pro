@@ -106,7 +106,7 @@ public class PersonnelAccessGuard {
         return scope;
     }
 
-    private void assertPermission(String permission) {
+    public void assertPermission(String permission) {
         if (!permissionApi.hasAnyPermissions(loginUserId(), permission)) {
             throw exception(EMPLOYEE_WRITE_ACCESS_DENIED);
         }
