@@ -50,7 +50,13 @@ class PersonnelCodeNormalizeUtilsTest {
 
     @Test
     void otherNationalitiesAreTrimmedAndPreserved() {
-        assertEquals("Niger", PersonnelCodeNormalizeUtils.normalizeNationality(" Niger "));
+        assertEquals("French", PersonnelCodeNormalizeUtils.normalizeNationality(" French "));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"尼日尔", "尼方", "Niger", "NE", "nigerien", " Nigerien "})
+    void nigerienNationalityAliases(String raw) {
+        assertEquals("Nigerien", PersonnelCodeNormalizeUtils.normalizeNationality(raw));
     }
 
     @ParameterizedTest

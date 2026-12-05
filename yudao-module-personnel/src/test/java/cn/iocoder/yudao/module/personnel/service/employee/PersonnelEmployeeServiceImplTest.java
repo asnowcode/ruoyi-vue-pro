@@ -167,6 +167,26 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals(expected, service.getEmployee(saved.getId()).getDutyStatus());
     }
 
+    @ParameterizedTest
+    @CsvSource({"尼日尔,Nigerien", "尼方,Nigerien", "Niger,Nigerien", "NE,Nigerien", "nigerien,Nigerien", "CN,Chinese", "中方,Chinese"})
+    void nationalitySaveFilterAndSummaryUseCanonicalValues(String raw, String expected) {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        var req = createRequest(12L);
+        req.setNationality(raw);
+        req.setDutyStatus("ON_DUTY");
+        var saved = service.getEmployee(service.createEmployee(req));
+        assertEquals(expected, saved.getNationality());
+        var update = updateRequest(saved);
+        update.setNationality(raw);
+        service.updateEmployee(update);
+        assertEquals(expected, service.getEmployee(saved.getId()).getNationality());
+        var page = new PersonnelEmployeePageReqVO();
+        page.setNationality(expected);
+        assertEquals(1L, service.getEmployeePage(page).getTotal());
+        var stats = service.getDeptSummary(12L).getGrandStats();
+        assertEquals(1, "Chinese".equals(expected) ? stats.getDCn() : stats.getDNi());
+    }
+
     @Test
     void standbyFilterReturnsExactlySummaryStandbyIncludingLegacyValues() {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));

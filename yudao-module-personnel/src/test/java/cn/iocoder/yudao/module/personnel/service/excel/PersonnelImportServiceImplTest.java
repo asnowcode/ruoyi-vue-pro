@@ -149,6 +149,16 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"尼日尔", "尼方", "Niger", "NE", "nigerien"})
+    void importStoresCanonicalNigerienNationality(String raw) throws Exception {
+        var data = roster("Alice", "P1");
+        data.put("Nationality", raw);
+        var file = file(ROSTER_1, 1, List.of(data));
+        assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
+        assertEquals("Nigerien", employeeMapper.selectList().getFirst().getNationality());
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {1, 3, 4})
     void adaptsExactRosterHeadersAndNormalizesNationalityAndKeys(int headerRow) throws Exception {
         List<String> headers = switch (headerRow) { case 1 -> ROSTER_1; case 3 -> ROSTER_3; default -> ROSTER_4; };
