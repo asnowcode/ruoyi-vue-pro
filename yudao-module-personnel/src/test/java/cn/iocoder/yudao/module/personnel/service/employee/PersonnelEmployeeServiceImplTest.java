@@ -95,7 +95,8 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         var dictionaries = mock(cn.iocoder.yudao.framework.common.biz.system.dict.DictDataCommonApi.class);
         when(dictionaries.getDictDataList(anyString())).thenAnswer(call -> {
             java.util.Map<String, String> labels = switch ((String) call.getArgument(0)) {
-                case "system_user_sex" -> java.util.Map.of("0", "未知", "1", "男", "2", "女");
+                case "system_user_sex" -> java.util.Map.of("1", "男", "2", "女");
+                case "personnel_nationality" -> java.util.Map.of("Chinese", "中国", "Nigerien", "尼日尔");
                 case "personnel_duty_status" -> java.util.Map.of("ON_DUTY", "当班", "ON_LEAVE", "休假", "STANDBY", "待命");
                 case "personnel_plant" -> java.util.Map.of("PLANT_1", "一厂", "PLANT_2", "二厂");
                 case "personnel_employment_status" -> java.util.Map.of("ACTIVE", "在职", "DEMOBILIZED", "已撤场");
@@ -1377,6 +1378,30 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
 
         try (var workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
             assertEquals(1, workbook.getSheetAt(0).getLastRowNum());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"roster,0,Nigerien,未知,尼日尔", "sensitive,0,Nigerien,未知,尼日尔", "summary,0,Nigerien,未知,尼日尔",
+            "roster,1,Chinese,男,中国", "sensitive,2,Chinese,女,中国", "summary,1,Chinese,男,中国",
+            "roster,2,French,女,French", "sensitive,1,French,男,French", "summary,2,French,女,French"})
+    void exportsUseSeededSexAndNationalityLabels(String endpoint, int sex, String nationality, String sexLabel, String nationalityLabel) throws Exception {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        var employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", nationality, "ON_DUTY");
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSex(sex));
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        switch (endpoint) {
+            case "summary" -> service.exportDeptSummary(12L, response);
+            case "sensitive" -> service.exportSensitiveEmployees(new PersonnelEmployeePageReqVO(), response);
+            default -> service.exportEmployees(new PersonnelEmployeePageReqVO(), response);
+        }
+        try (var workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
+            var sheet = workbook.getSheetAt("summary".equals(endpoint) ? 1 : 0);
+            var headers = new java.util.HashMap<String, Integer>();
+            sheet.getRow(0).forEach(cell -> headers.put(cell.getStringCellValue(), cell.getColumnIndex()));
+            assertAll(
+                    () -> assertEquals(sexLabel, sheet.getRow(1).getCell(headers.get("性别")).getStringCellValue()),
+                    () -> assertEquals(nationalityLabel, sheet.getRow(1).getCell(headers.get("国籍")).getStringCellValue()));
         }
     }
 
