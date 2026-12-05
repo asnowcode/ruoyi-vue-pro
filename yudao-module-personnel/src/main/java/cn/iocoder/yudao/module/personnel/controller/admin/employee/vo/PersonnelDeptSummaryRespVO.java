@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.personnel.controller.admin.employee.vo;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonAutoDetect;
+
+import static com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.ANY;
+import static com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.NONE;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -19,15 +22,16 @@ public class PersonnelDeptSummaryRespVO {
     private List<Offsite> offsite = List.of();
 
     @Data
+    @JsonAutoDetect(fieldVisibility = ANY, getterVisibility = NONE)
     public static class Stats {
-        @JsonProperty("dTot") private int dTot;
-        @JsonProperty("dCn") private int dCn;
-        @JsonProperty("dNi") private int dNi;
-        @JsonProperty("dIn") private int dIn;
-        @JsonProperty("vTot") private int vTot;
-        @JsonProperty("vCn") private int vCn;
-        @JsonProperty("vNi") private int vNi;
-        @JsonProperty("vIn") private int vIn;
+        private int dTot;
+        private int dCn;
+        private int dNi;
+        private int dIn;
+        private int vTot;
+        private int vCn;
+        private int vNi;
+        private int vIn;
         private int all;
         private int pct;
         private int standby;
