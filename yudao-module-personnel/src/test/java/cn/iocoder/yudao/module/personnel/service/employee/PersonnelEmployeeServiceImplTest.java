@@ -1358,6 +1358,22 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"roster", "sensitive", "summary"})
+    void everyExportRejectsNonAdminUserTypeEvenWithMatchingPermission(String endpoint) {
+        SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(7L).setUserType(UserTypeEnum.MEMBER.getValue()),
+                new org.springframework.mock.web.MockHttpServletRequest());
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> {
+            switch (endpoint) {
+                case "roster" -> service.exportEmployees(new PersonnelEmployeePageReqVO(), response);
+                case "sensitive" -> service.exportSensitiveEmployees(new PersonnelEmployeePageReqVO(), response);
+                default -> service.exportDeptSummary(12L, response);
+            }
+        });
+        assertEquals(0, response.getContentAsByteArray().length);
+    }
+
     @Test
     void summaryExportRejectsUncoveredDepartmentBeforeWriting() {
         scope(Set.of(99L), true);
