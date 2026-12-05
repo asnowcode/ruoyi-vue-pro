@@ -97,7 +97,10 @@ class PersonnelEmployeeExportTest extends BaseMockitoUnitTest {
         when(employeeMapper.selectActiveByDepartments(Set.of(12L), 10_001)).thenReturn(Collections.nCopies(count,
                 new PersonnelEmployeeDO().setDeptId(12L).setDutyStatus("ON_DUTY").setPlant("PLANT_1")));
         var response = new MockHttpServletResponse();
-        try (var writer = mockStatic(PersonnelEmployeeExportUtils.class)) {
+        try (var writer = mockStatic(PersonnelEmployeeExportUtils.class);
+             var dictionaries = mockStatic(cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils.class)) {
+            dictionaries.when(() -> cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils
+                    .parseDictDataLabel("personnel_plant", "PLANT_1")).thenReturn("一厂");
             service.exportDeptSummary(12L, response);
             writer.verify(() -> PersonnelEmployeeExportUtils.writeDeptSummary(eq(response),
                     argThat(summary -> summary.getRecords().size() == count && summary.getGrandStats().getDTot() == count)));
