@@ -1321,6 +1321,20 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void summaryWorkbookUsesUnassignedPlantLabelInTeamSheet() throws Exception {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        insertSummaryEmployee(12L, null, null, "Chinese", "ON_DUTY");
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+
+        service.exportDeptSummary(12L, response);
+
+        try (var workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
+            assertEquals("未分配厂区", workbook.getSheetAt(0).getRow(2).getCell(0).getStringCellValue());
+            assertEquals("未分配厂区", workbook.getSheetAt(1).getRow(1).getCell(6).getStringCellValue());
+        }
+    }
+
+    @Test
     void summaryWorkbookKeepsSummaryFirstAndGroupsTeamMembersAcrossPlants() throws Exception {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
         when(deptApi.getChildDeptList(12L)).thenReturn(List.of(
