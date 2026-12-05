@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelDeptSummaryRespVO;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelDeptSummaryRespVO.*;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
+import cn.iocoder.yudao.module.personnel.util.PersonnelCodeNormalizeUtils;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.fesod.sheet.FesodSheet;
 
@@ -42,7 +43,7 @@ public final class PersonnelEmployeeExportUtils {
             List<Object> values = Arrays.asList(employee.getEmployeeNo(), employee.getChineseName(), employee.getEnglishName(),
                     label("system_user_sex", employee.getSex()), employee.getBirthDate(), employee.getBloodType(), label("personnel_nationality", employee.getNationality()),
                     employee.getChinaIdNo(), employee.getLocalIdNo(), employee.getPassportNo(), employee.getPassportEndDate(),
-                    employee.getPhoneNo(), employee.getEmail(), paths.get(employee.getDeptId()), label("personnel_plant", employee.getPlant()), employee.getArea(),
+                    employee.getPhoneNo(), employee.getEmail(), paths.get(employee.getDeptId()), PersonnelCodeNormalizeUtils.plantLabel(employee.getPlant()), employee.getArea(),
                     employee.getCompany(), employee.getContractor(), employee.getContractNo(), employee.getPosition(), employee.getSiteManager(),
                     label("personnel_duty_status", employee.getDutyStatus()), employee.getShiftArrivalDate(), employee.getVacationDate(), employee.getWorkLocation(),
                     employee.getLivingCamp(), employee.getMedicalCheckup(), employee.getOverseasSecurityTraining(),
@@ -91,7 +92,7 @@ public final class PersonnelEmployeeExportUtils {
                 for (Member member : members) {
                     detail.add(Arrays.asList(member.getEmployeeNo(), member.getChineseName(), member.getEnglishName(),
                             label("system_user_sex", member.getSex()), label("personnel_nationality", member.getNationality()), member.getDeptPath(),
-                            label("personnel_plant", member.getPlant()), member.getArea(), member.getPosition(),
+                            PersonnelCodeNormalizeUtils.plantLabel(member.getPlant()), member.getArea(), member.getPosition(),
                             label("personnel_duty_status", member.getDutyStatus()), member.getPhoneNo(), member.getWorkLocation(), member.getLivingCamp()));
                 }
                 writer.write(detail, FesodSheet.writerSheet(sheetIndex++, sheetName(members.getFirst().getTeamName(), names))
@@ -110,9 +111,6 @@ public final class PersonnelEmployeeExportUtils {
     private static String label(String dictType, Object value) {
         if (value == null) {
             return "";
-        }
-        if ("personnel_plant".equals(dictType) && "UNASSIGNED".equals(value)) {
-            return "未分配厂区";
         }
         String label = DictFrameworkUtils.parseDictDataLabel(dictType, value.toString());
         if (label == null && "system_user_sex".equals(dictType) && "0".equals(value.toString())) {

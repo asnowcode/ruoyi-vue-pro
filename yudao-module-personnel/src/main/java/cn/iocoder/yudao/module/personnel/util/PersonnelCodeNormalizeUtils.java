@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.personnel.util;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils;
 
 import java.text.Normalizer;
 import java.time.DateTimeException;
@@ -75,6 +76,17 @@ public final class PersonnelCodeNormalizeUtils {
             }
         }
         throw exception(EMPLOYEE_PLANT_INVALID);
+    }
+
+    public static String plantLabel(String plant) {
+        if (plant == null) {
+            return "";
+        }
+        if ("UNASSIGNED".equals(plant)) {
+            return "未分配厂区";
+        }
+        String label = DictFrameworkUtils.parseDictDataLabel("personnel_plant", plant);
+        return label == null ? plant : label;
     }
 
     public static List<String> dutyStatusAliases(String status) {

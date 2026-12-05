@@ -13,7 +13,6 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
-import cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils;
 import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.*;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelDeptSummaryRespVO.*;
@@ -281,8 +280,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             Plant plant = plants.computeIfAbsent(plantId, id -> {
                 Plant value = new Plant();
                 value.setPlantId(id);
-                value.setPlantLabel("UNASSIGNED".equals(id) ? "未分配厂区" : Objects.requireNonNullElse(
-                        DictFrameworkUtils.parseDictDataLabel("personnel_plant", id), id));
+                value.setPlantLabel(PersonnelCodeNormalizeUtils.plantLabel(id));
                 result.getPlants().add(value);
                 return value;
             });
