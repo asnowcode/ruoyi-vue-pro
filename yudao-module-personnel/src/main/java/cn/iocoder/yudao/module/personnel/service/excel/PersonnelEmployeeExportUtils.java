@@ -111,6 +111,9 @@ public final class PersonnelEmployeeExportUtils {
         if (value == null) {
             return "";
         }
+        if ("personnel_plant".equals(dictType) && "UNASSIGNED".equals(value)) {
+            return "未分配厂区";
+        }
         String label = DictFrameworkUtils.parseDictDataLabel(dictType, value.toString());
         return label == null ? value.toString() : label;
     }
