@@ -1122,7 +1122,8 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         var tree = mapper.readTree(json);
 
         assertEquals(1, tree.get("grandStats").get("dTot").asInt());
-        assertFalse(tree.get("grandStats").has("dtot"));
+        assertEquals(Set.of("dTot", "dCn", "dNi", "dIn", "vTot", "vCn", "vNi", "vIn", "all", "pct", "standby"),
+                tree.get("grandStats").propertyNames());
         assertFalse(json.contains("110101199001011234"));
         assertFalse(json.contains("NE12345678"));
         assertFalse(json.contains("E12345678"));
