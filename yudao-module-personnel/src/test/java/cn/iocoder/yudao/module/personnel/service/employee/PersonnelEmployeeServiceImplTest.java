@@ -924,10 +924,18 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals(2L, service.getEmployeePage(req).getTotal());
         scope(Set.of(12L), false);
         assertEquals(List.of(root.getId()), service.getEmployeePage(req).getList().stream().map(PersonnelEmployeeDO::getId).toList());
-        when(deptApi.getParentDeptList(12L)).thenReturn(List.of(new DeptRespDTO().setName("Production"),
-                new DeptRespDTO().setName("Company")));
-        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setName("Team"));
-        assertEquals("Company / Production / Team", service.getDeptPath(12L));
+        when(deptApi.getParentDeptList(12L)).thenReturn(List.of(
+                new DeptRespDTO().setId(11L).setParentId(10L).setName("Production"),
+                new DeptRespDTO().setId(10L).setParentId(0L).setName("Company")));
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setParentId(11L).setName("Team"));
+        assertEquals("Production / Team", service.getDeptPath(12L));
+        when(deptApi.getParentDeptList(11L)).thenReturn(List.of(
+                new DeptRespDTO().setId(10L).setParentId(0L).setName("Company")));
+        when(deptApi.getDept(11L)).thenReturn(new DeptRespDTO().setId(11L).setParentId(10L).setName("Production"));
+        assertEquals("Production", service.getDeptPath(11L));
+        when(deptApi.getParentDeptList(10L)).thenReturn(List.of());
+        when(deptApi.getDept(10L)).thenReturn(new DeptRespDTO().setId(10L).setParentId(0L).setName("Company"));
+        assertEquals("Company", service.getDeptPath(10L));
     }
 
     @ParameterizedTest

@@ -20,6 +20,11 @@ public class PersonnelImportPreviewRespVO {
         @Schema(description = "CREATE / UPDATE / INVALID / CONFLICT_NEED_REVIEW / IDENTITY_LOCKED_SKIP")
         private String status;
         private String reason;
+        private String employeeNo;
+        private String chineseName;
+        private String englishName;
+        private String nationality;
+        private String deptName;
         private Long employeeId;
         @Schema(description = "ISO LocalDateTime，原样回传以保留亚毫秒精度")
         private String employeeUpdateTime;
@@ -32,6 +37,8 @@ public class PersonnelImportPreviewRespVO {
         private Long employeeId;
         @Schema(description = "仅脱敏姓名，不包含原始证件号码")
         private String summary;
+        @Schema(description = "非敏感区分摘要（工号/岗位/公司）")
+        private String detail;
         @Schema(description = "ISO LocalDateTime，原样回传以保留亚毫秒精度")
         private String employeeUpdateTime;
         private String cnProfileUpdateTime;

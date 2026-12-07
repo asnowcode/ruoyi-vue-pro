@@ -35,9 +35,18 @@ public final class PersonnelCodeNormalizeUtils {
         if (nationality == null) {
             return null;
         }
-        return switch (Normalizer.normalize(nationality, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toUpperCase(Locale.ROOT)) {
-            case "中国", "中方", "CHINA", "CN", "CHINESE" -> "Chinese";
-            case "尼日尔", "尼方", "NIGER", "NE", "NIGERIEN", "NIGERIENNE" -> "Nigerien";
+        String folded = Normalizer.normalize(nationality, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .replaceAll("\\s+", " ")
+                .toUpperCase(Locale.ROOT);
+        return switch (folded) {
+            case "中国", "中方", "CHINA", "CN", "CHINESE", "CHINE", "CHINOIS", "CHINOISE", "中国 (CHINESE)", "中国(CHINESE)" -> "Chinese";
+            case "尼日尔", "尼方", "NIGER", "NE", "NIGERIEN", "NIGERIENNE", "尼日尔 (NIGERIEN)", "尼日尔(NIGERIEN)" -> "Nigerien";
+            case "巴基斯坦", "PAKISTAN", "PAKISTANI", "PK", "巴基斯坦 (PAKISTANI)", "巴基斯坦(PAKISTANI)" -> "Pakistani";
+            case "印度", "INDIA", "INDIAN", "IN", "INDE", "INDIEN", "INDIENNE", "印度 (INDIAN)", "印度(INDIAN)" -> "Indian";
+            case "尼日利亚", "NIGERIA", "NIGERIAN", "NG", "尼日利亚 (NIGERIAN)", "尼日利亚(NIGERIAN)" -> "Nigerian";
+            case "苏丹", "SUDAN", "SUDANESE", "SD", "苏丹 (SUDANESE)", "苏丹(SUDANESE)" -> "Sudanese";
+            case "埃及", "EGYPT", "EGYPTIAN", "EGYPTIANS", "EG", "EGYPTE", "EGYPTIEN", "EGYPTIENNE", "埃及 (EGYPTIAN)", "埃及(EGYPTIAN)" -> "Egyptian";
             default -> nationality;
         };
     }
@@ -91,8 +100,8 @@ public final class PersonnelCodeNormalizeUtils {
 
     public static List<String> dutyStatusAliases(String status) {
         return switch (status) {
-            case "ON_DUTY" -> List.of("ON_DUTY", "ON DUTY", "当班", "在岗");
-            case "ON_LEAVE" -> List.of("ON_LEAVE", "ON LEAVE", "ON_VACATION", "ON VACATION", "VACATION", "休假", "休假中");
+            case "ON_DUTY" -> List.of("ON_DUTY", "ON DUTY", "当班", "在岗", "在岗(ONDUTY)", "在岗 (ONDUTY)");
+            case "ON_LEAVE" -> List.of("ON_LEAVE", "ON LEAVE", "ON_VACATION", "ON VACATION", "VACATION", "休假", "休假中", "休假(ONLEAVE)", "休假 (ONLEAVE)");
             default -> java.util.stream.Stream.concat(dutyStatusAliases("ON_DUTY").stream(), dutyStatusAliases("ON_LEAVE").stream()).toList();
         };
     }

@@ -55,6 +55,13 @@ public interface PersonnelEmployeeMapper extends BaseMapperX<PersonnelEmployeeDO
                 .last(limit != null, "LIMIT " + limit));
     }
 
+    default List<PersonnelEmployeeDO> selectDuplicateCheckIndex() {
+        return selectList(new LambdaQueryWrapperX<PersonnelEmployeeDO>()
+                .select(PersonnelEmployeeDO::getId, PersonnelEmployeeDO::getChineseName,
+                        PersonnelEmployeeDO::getEnglishName, PersonnelEmployeeDO::getNationality,
+                        PersonnelEmployeeDO::getCompany));
+    }
+
     default List<PersonnelEmployeeDO> selectListByNaturalKeys(Collection<String> employeeNos,
             Collection<String> chinaIdNos, Collection<String> passportNos, Collection<String> localIdNos) {
         if (CollUtil.isEmpty(employeeNos) && CollUtil.isEmpty(chinaIdNos)

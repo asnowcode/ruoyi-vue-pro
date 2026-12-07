@@ -401,6 +401,9 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             if (dept != null) {
                 parents.add(dept);
             }
+            if (parents.size() > 1 && Long.valueOf(0L).equals(parents.getFirst().getParentId())) {
+                parents.removeFirst();
+            }
             return String.join(" / ", parents.stream().map(DeptRespDTO::getName).toList());
         });
     }

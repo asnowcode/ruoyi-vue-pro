@@ -47,6 +47,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.regex.Pattern;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.*;
@@ -58,6 +59,7 @@ import static cn.iocoder.yudao.module.personnel.service.excel.adapter.RosterGene
 public class PersonnelImportServiceImpl implements PersonnelImportService {
 
     private static final String OUT_OF_SCOPE_REASON = "匹配到无权访问的员工";
+    private static final Pattern IDENTITY_SPACE_PATTERN = Pattern.compile("[\\s\\p{Z}]+");
     private static final List<String> IDENTITY_FIELDS = List.of("chineseName", "englishName", "chinaIdNo",
             "localIdNo", "sex", "birthDate", "bloodType");
     private static final List<String> KEY_FIELDS = List.of("employeeNo", "chinaIdNo", "passportNo", "localIdNo");
@@ -82,7 +84,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     private PersonnelImportPreviewRespVO preview(MultipartFile file, String templateType, Long defaultDeptId) throws IOException {
         DeptDataPermissionRespDTO scope = permissionApi.getDeptDataPermission(SecurityFrameworkUtils.getLoginUserId());
         Map<Long, RuntimeException> departmentValidations = new HashMap<>();
-        List<ImportRow> rows = parse(file, templateType, defaultDeptId, scope, departmentValidations);
+        List<ImportRow> rows = parse(file, templateType, defaultDeptId, scope, departmentValidations, true);
         PersonnelImportPreviewRespVO response = new PersonnelImportPreviewRespVO();
         response.setFileSha256(digest(file));
         rows.forEach(row -> response.getRows().add(row.getResult()));
@@ -101,7 +103,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                                               PersonnelImportCommitReqVO payload) throws IOException {
         DeptDataPermissionRespDTO scope = permissionApi.getDeptDataPermission(SecurityFrameworkUtils.getLoginUserId());
         Map<Long, RuntimeException> departmentValidations = new HashMap<>();
-        List<ImportRow> rows = parse(file, templateType, defaultDeptId, scope, departmentValidations);
+        List<ImportRow> rows = parse(file, templateType, defaultDeptId, scope, departmentValidations, false);
         PersonnelImportCommitRespVO response = new PersonnelImportCommitRespVO();
         if (!digest(file).equals(payload.getFileSha256())) {
             rows.forEach(row -> conflict(response, row, "文件与预检不一致"));
@@ -122,29 +124,35 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 throw exception(IMPORT_CONFLICT_UNRESOLVED);
             }
         }
-        // Lock in ID order; every personnel child writer also locks its parent employee.
+        // Lock in sorted ID chunks; every personnel child writer also locks its parent employee.
         Set<Long> lockIds = new TreeSet<>();
         for (ImportRow row : rows) {
             if (row.getMatched() != null) {
                 lockIds.add(row.getMatched().getId());
             }
         }
+        expected.values().stream().map(PersonnelImportCommitReqVO.ExpectedRow::getEmployeeId)
+                .filter(Objects::nonNull).forEach(lockIds::add);
         resolutions.values().stream().filter(r -> r.getAction() == BIND_EMPLOYEE)
                 .forEach(r -> lockIds.add(r.getTargetEmployeeId()));
-        for (Long id : lockIds) {
-            employeeMapper.selectOneForUpdate(PersonnelEmployeeDO::getId, id);
-            profileMapper.selectOneForUpdate(PersonnelEmployeeCnProfileDO::getEmployeeId, id);
+        Map<Long, PersonnelEmployeeDO> lockedEmployees = new LinkedHashMap<>();
+        Map<Long, PersonnelEmployeeCnProfileDO> lockedProfiles = new LinkedHashMap<>();
+        for (List<Long> chunk : CollUtil.split(new ArrayList<>(lockIds), 500)) {
+            employeeMapper.selectListForUpdate(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<PersonnelEmployeeDO>()
+                            .in(PersonnelEmployeeDO::getId, chunk)
+                            .orderByAsc(PersonnelEmployeeDO::getId))
+                    .forEach(employee -> lockedEmployees.put(employee.getId(), employee));
+            profileMapper.selectListForUpdate(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<PersonnelEmployeeCnProfileDO>()
+                            .in(PersonnelEmployeeCnProfileDO::getEmployeeId, chunk)
+                            .orderByAsc(PersonnelEmployeeCnProfileDO::getEmployeeId))
+                    .forEach(profile -> lockedProfiles.put(profile.getEmployeeId(), profile));
         }
         List<Long> bindingIds = resolutions.values().stream().filter(r -> r.getAction() == BIND_EMPLOYEE)
                 .map(PersonnelImportCommitReqVO.Resolution::getTargetEmployeeId).distinct().toList();
-        MatchData matches = prefetch(rows, bindingIds);
+        MatchData matches = prefetch(rows, bindingIds, true, lockedEmployees, lockedProfiles, lockIds);
         Set<Long> writtenIds = new HashSet<>();
         for (ImportRow row : rows) {
             var resolution = resolutions.get(row.getResult().getRowIndex());
-            if (resolution != null && resolution.getAction() == SKIP) {
-                row.setSkip(true);
-                continue;
-            }
             match(row, matches, scope);
             if ("INVALID".equals(row.getResult().getStatus())) {
                 conflict(response, row, row.getResult().getReason());
@@ -155,19 +163,60 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 conflict(response, row, IMPORT_CONCURRENT_MODIFICATION.getMsg());
                 continue;
             }
+            if (resolution != null && resolution.getAction() == SKIP) {
+                if ("CREATE".equals(row.getResult().getStatus())) {
+                    conflict(response, row, IMPORT_CONFLICT_UNRESOLVED.getMsg());
+                    continue;
+                }
+                if ("UPDATE".equals(row.getResult().getStatus()) || "IDENTITY_LOCKED_SKIP".equals(row.getResult().getStatus())) {
+                    PersonnelEmployeeDO lockedTarget = row.getMatched();
+                    PersonnelEmployeeCnProfileDO lockedProfile = lockedTarget == null ? null : matches.profiles.get(lockedTarget.getId());
+                    if (!Objects.equals(old.getEmployeeId(), lockedTarget == null ? null : lockedTarget.getId())
+                            || !Objects.equals(old.getEmployeeUpdateTime(), lockedTarget == null ? null : time(lockedTarget.getUpdateTime()))
+                            || !Objects.equals(old.getCnProfileUpdateTime(), lockedProfile == null ? null : time(lockedProfile.getUpdateTime()))) {
+                        conflict(response, row, IMPORT_CONCURRENT_MODIFICATION.getMsg());
+                        continue;
+                    }
+                }
+                row.setSkip(true);
+                continue;
+            }
             if (resolution != null && resolution.getAction() == BIND_EMPLOYEE) {
-                row.setMatched(matches.employees.get(resolution.getTargetEmployeeId()));
-                if (row.getMatched() == null) {
+                if (!"CONFLICT_NEED_REVIEW".equals(row.getResult().getStatus())) {
+                    conflict(response, row, IMPORT_CONFLICT_UNRESOLVED.getMsg());
+                    continue;
+                }
+                PersonnelEmployeeDO targetCandidate = matches.employees.get(resolution.getTargetEmployeeId());
+                if (targetCandidate == null) {
                     conflict(response, row, IMPORT_CONCURRENT_MODIFICATION.getMsg());
                     continue;
                 }
+                if (!canAccessDepartment(targetCandidate, scope)) {
+                    conflict(response, row, OUT_OF_SCOPE_REASON);
+                    continue;
+                }
+                boolean isCandidate = row.getResult().getCandidates().stream()
+                        .anyMatch(c -> Objects.equals(c.getEmployeeId(), resolution.getTargetEmployeeId()));
+                if (!isCandidate) {
+                    conflict(response, row, IMPORT_CONFLICT_UNRESOLVED.getMsg());
+                    continue;
+                }
+                row.setMatched(targetCandidate);
             } else if (resolution != null && resolution.getAction() == FORCE_CREATE) {
+                if (!"CONFLICT_NEED_REVIEW".equals(row.getResult().getStatus())) {
+                    conflict(response, row, IMPORT_CONFLICT_UNRESOLVED.getMsg());
+                    continue;
+                }
                 row.setMatched(null);
             } else if ("CONFLICT_NEED_REVIEW".equals(row.getResult().getStatus())) {
                 conflict(response, row, IMPORT_CONFLICT_UNRESOLVED.getMsg());
                 continue;
             }
             PersonnelEmployeeDO target = row.getMatched();
+            if (target != null && !lockIds.contains(target.getId())) {
+                conflict(response, row, IMPORT_CONCURRENT_MODIFICATION.getMsg());
+                continue;
+            }
             if (target != null && !canAccessDepartment(target, scope)) {
                 conflict(response, row, OUT_OF_SCOPE_REASON);
                 continue;
@@ -236,7 +285,8 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     }
 
     private List<ImportRow> parse(MultipartFile file, String templateType, Long defaultDeptId,
-                                  DeptDataPermissionRespDTO scope, Map<Long, RuntimeException> departmentValidations) throws IOException {
+                                  DeptDataPermissionRespDTO scope, Map<Long, RuntimeException> departmentValidations,
+                                  boolean includeFuzzyMatch) throws IOException {
         if (file == null || file.isEmpty() || templateType == null
                 || !Set.of("ROSTER_GENERAL", "CNPC_CN_REPORT").contains(templateType)) {
             throw exception(IMPORT_FILE_INVALID);
@@ -277,16 +327,29 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     ImportRow row = new ImportRow();
                     row.getResult().setRowIndex(context.readRowHolder().getRowIndex() + 1);
                     rows.add(row);
-                    Map<String, String> cells = new HashMap<>();
+                    Map<String, String> rawCells = new HashMap<>();
                     headers.forEach((index, header) -> {
                         if (!cn || index < 22) {
-                            cells.put(header, data.get(index));
+                            rawCells.put(header, data.get(index));
                         }
                     });
-                    String deptName = value(cells, cn ? "*部门名称" : "Department", "Dept", "部门", "部门名称");
+                    Map<String, String> cells = RosterGeneralExcelAdapter.normalizeRow(rawCells);
+                    String deptName = cn
+                            ? value(cells, "*部门名称")
+                            : value(cells, "Department", "*Department", "Dept", "部门", "部门名称", "所属部门", "*所属部门", "所属部门 / 路");
+                    if (deptName != null && deptName.contains("/")) {
+                        List<String> parts = StrUtil.splitTrim(deptName, '/');
+                        deptName = parts.isEmpty() ? null : parts.getLast();
+                    }
                     if (deptName != null) {
                         deptNames.add(deptName);
                     }
+                    row.setDeptName(deptName);
+                    row.getResult().setDeptName(deptName);
+                    row.getResult().setEmployeeNo(cn ? null : value(cells, "Employee No.", "Employee No", "Employee Number", "员工工号", "工号"));
+                    row.getResult().setChineseName(cn ? value(cells, "*姓名") : value(cells, "Chinese Name", "*Chinese Name", "中文姓名", "*中文姓名"));
+                    row.getResult().setEnglishName(cn ? null : value(cells, "English Name", "*English Name", "英文姓名", "*英文姓名"));
+                    row.getResult().setNationality(cn ? "Chinese" : value(cells, "Nationality", "*Nationality", "国籍", "*国籍"));
                     try {
                         PersonnelEmployeeDO employee = cn ? report.adaptEmployee(cells) : roster.adapt(cells);
                         row.setEmployee(employee);
@@ -298,10 +361,16 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                         PersonnelCodeNormalizeUtils.normalizeCodes(employee, areas);
                         employee.setEmployeeNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getEmployeeNo()));
                         employee.setChinaIdNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getChinaIdNo()));
+                        if (!cn && "Chinese".equals(employee.getNationality()) && StrUtil.isBlank(employee.getChinaIdNo())) {
+                            throw new IllegalArgumentException("中国籍人员必须填写中国身份证号");
+                        }
                         validateChinaIdChecksum(employee.getChinaIdNo());
                         employee.setPassportNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getPassportNo()));
                         employee.setLocalIdNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getLocalIdNo()));
-                        row.setDeptName(deptName);
+                        row.getResult().setEmployeeNo(employee.getEmployeeNo());
+                        row.getResult().setChineseName(employee.getChineseName());
+                        row.getResult().setEnglishName(employee.getEnglishName());
+                        row.getResult().setNationality(employee.getNationality());
                         if (cn) {
                             PersonnelEmployeeCnProfileDO profile = report.adaptProfile(cells);
                             row.setProfile(profile);
@@ -336,7 +405,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
             }
         }
         Map<String, RuntimeException> attributeValidations = new HashMap<>();
-        MatchData matches = prefetch(rows, List.of());
+        MatchData matches = prefetch(rows, List.of(), includeFuzzyMatch, Map.of(), Map.of(), Set.of());
         for (ImportRow row : rows) {
             if (ambiguousDepts.contains(row.getDeptName())) {
                 invalid(row, "部门名称不唯一");
@@ -369,17 +438,30 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
             }
         }
         Map<String, ImportRow> seen = new HashMap<>();
+        Map<NameNationality, ImportRow> seenTriples = new HashMap<>();
         for (ImportRow row : rows) {
             if (row.getEmployee() == null) {
                 continue;
             }
+            boolean hasNaturalKey = false;
             for (String field : KEY_FIELDS) {
                 Object key = ReflectUtil.getFieldValue(row.getEmployee(), field);
                 if (key != null) {
+                    hasNaturalKey = true;
                     ImportRow other = seen.putIfAbsent(field + ":" + key, row);
                     if (other != null) {
                         invalid(other, IMPORT_NATURAL_KEY_DUPLICATE.getMsg());
                         invalid(row, IMPORT_NATURAL_KEY_DUPLICATE.getMsg());
+                    }
+                }
+            }
+            if (!hasNaturalKey && !"INVALID".equals(row.getResult().getStatus())) {
+                NameNationality triple = nameNationalityKey(row.getEmployee());
+                if (triple != null) {
+                    ImportRow other = seenTriples.putIfAbsent(triple, row);
+                    if (other != null) {
+                        invalid(other, "导入文件存在重复人员（姓名与国籍重复）");
+                        invalid(row, "导入文件存在重复人员（姓名与国籍重复）");
                     }
                 }
             }
@@ -415,29 +497,65 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     PersonnelEmployeeCnProfileDO profile = data.profiles.get(employee.getId());
                     result.setCnProfileUpdateTime(profile == null ? null : time(profile.getUpdateTime()));
                     result.setStatus(identityDiffers(row.getEmployee(), employee) ? "IDENTITY_LOCKED_SKIP" : "UPDATE");
-                    result.setReason("IDENTITY_LOCKED_SKIP".equals(result.getStatus()) ? IMPORT_IDENTITY_LOCKED.getMsg() : null);
+                    result.setReason("IDENTITY_LOCKED_SKIP".equals(result.getStatus())
+                            ? IMPORT_IDENTITY_LOCKED.getMsg()
+                            : "精确匹配已有人员（工号/证件号相同）");
                     return;
                 }
             }
         }
         PersonnelEmployeeDO incoming = row.getEmployee();
+        Map<Long, PersonnelEmployeeDO> candidateMap = new LinkedHashMap<>();
+        boolean matchedTriple = false;
+        boolean matchedCompany = false;
+        NameNationality triple = nameNationalityKey(incoming);
+        if (triple != null) {
+            for (PersonnelEmployeeDO employee : data.tripleCandidates.getOrDefault(triple, List.of())) {
+                if (canAccessDepartment(employee, scope)) {
+                    candidateMap.putIfAbsent(employee.getId(), employee);
+                    matchedTriple = true;
+                }
+            }
+            if (!triple.chineseName().isEmpty()) {
+                ChineseNationality cnKey = new ChineseNationality(triple.chineseName(), triple.nationality());
+                for (PersonnelEmployeeDO employee : data.chineseOnlyCandidates.getOrDefault(cnKey, List.of())) {
+                    String existingEn = normalizeIdentityText(employee.getEnglishName());
+                    if ((triple.englishName().isEmpty() || existingEn.isEmpty()) && canAccessDepartment(employee, scope)) {
+                        candidateMap.putIfAbsent(employee.getId(), employee);
+                        matchedTriple = true;
+                    }
+                }
+            }
+        }
         String name = StrUtil.blankToDefault(incoming.getChineseName(), incoming.getEnglishName());
         List<PersonnelEmployeeDO> candidates = data.candidates.getOrDefault(new NameCompany(lower(name), lower(incoming.getCompany())), List.of());
         for (PersonnelEmployeeDO employee : candidates) {
-            if (!canAccessDepartment(employee, scope)) {
-                continue;
+            if (canAccessDepartment(employee, scope)) {
+                candidateMap.putIfAbsent(employee.getId(), employee);
+                matchedCompany = true;
             }
+        }
+        for (PersonnelEmployeeDO employee : candidateMap.values()) {
             var candidate = new PersonnelImportPreviewRespVO.Candidate();
             candidate.setEmployeeId(employee.getId());
             String candidateName = StrUtil.blankToDefault(employee.getChineseName(), employee.getEnglishName());
             candidate.setSummary(StrUtil.sub(candidateName, 0, 1) + "***");
+            candidate.setDetail(candidateDetail(employee));
             candidate.setEmployeeUpdateTime(time(employee.getUpdateTime()));
             PersonnelEmployeeCnProfileDO profile = data.profiles.get(employee.getId());
             candidate.setCnProfileUpdateTime(profile == null ? null : time(profile.getUpdateTime()));
             result.getCandidates().add(candidate);
         }
         result.setStatus(result.getCandidates().isEmpty() ? "CREATE" : "CONFLICT_NEED_REVIEW");
-        result.setReason(result.getCandidates().isEmpty() ? null : IMPORT_CONFLICT_UNRESOLVED.getMsg());
+        if (result.getCandidates().isEmpty()) {
+            result.setReason(null);
+        } else if (matchedTriple) {
+            result.setReason("检测到重复人员（姓名与国籍一致），请选择处理方式");
+        } else if (matchedCompany) {
+            result.setReason("检测到疑似重复人员（姓名与所属公司一致），请选择处理方式");
+        } else {
+            result.setReason(IMPORT_CONFLICT_UNRESOLVED.getMsg());
+        }
     }
 
     private void validateChinaIdChecksum(String id) {
@@ -544,20 +662,33 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         }
     }
 
-    private MatchData prefetch(List<ImportRow> rows, List<Long> bindingIds) {
+    private MatchData prefetch(List<ImportRow> rows, List<Long> bindingIds, boolean includeFuzzyMatch,
+                               Map<Long, PersonnelEmployeeDO> lockedEmployees,
+                               Map<Long, PersonnelEmployeeCnProfileDO> lockedProfiles,
+                               Set<Long> lockedIds) {
         MatchData data = new MatchData();
+        data.employees.putAll(lockedEmployees);
+        Set<NameCompany> names = new LinkedHashSet<>();
+        Set<NameNationality> triples = new LinkedHashSet<>();
+        Set<ChineseNationality> cnKeys = new LinkedHashSet<>();
         for (List<ImportRow> chunk : CollUtil.split(rows, 200)) {
             List<PersonnelEmployeeDO> incoming = chunk.stream()
-                    .filter(row -> !"INVALID".equals(row.getResult().getStatus()))
+                    .filter(row -> !"INVALID".equals(row.getResult().getStatus()) && row.getEmployee() != null)
                     .map(ImportRow::getEmployee).toList();
             List<PersonnelEmployeeDO> matched = employeeMapper.selectListByNaturalKeys(keys(incoming, "employeeNo"),
                     keys(incoming, "chinaIdNo"), keys(incoming, "passportNo"), keys(incoming, "localIdNo"));
-            matched.forEach(employee -> data.employees.put(employee.getId(), employee));
+            matched.forEach(employee -> {
+                if (!lockedIds.contains(employee.getId())) {
+                    data.employees.put(employee.getId(), employee);
+                }
+            });
+            if (!includeFuzzyMatch) {
+                continue;
+            }
             Set<String> matchedKeys = new HashSet<>();
             KEY_FIELDS.forEach(field -> keys(matched, field).forEach(key -> matchedKeys.add(field + ":" + key)));
-            Set<NameCompany> names = new LinkedHashSet<>();
             for (PersonnelEmployeeDO employee : incoming) {
-                // Natural-key matches never use name/company review candidates.
+                // Natural-key matches never use name/company or triple review candidates.
                 if (KEY_FIELDS.stream().anyMatch(field -> matchedKeys.contains(field + ":" + ReflectUtil.getFieldValue(employee, field)))) {
                     continue;
                 }
@@ -566,16 +697,48 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 if (name != null && company != null) {
                     names.add(new NameCompany(name, company));
                 }
-            }
-            if (!names.isEmpty()) {
-                LambdaQueryWrapperX<PersonnelEmployeeDO> query = new LambdaQueryWrapperX<>();
-                names.forEach(pair -> query.or(q -> q.apply("LOWER(TRIM(company)) = {0}", pair.company())
-                        .and(n -> n.apply("LOWER(TRIM(chinese_name)) = {0}", pair.name())
-                                .or().apply("LOWER(TRIM(english_name)) = {0}", pair.name()))));
-                employeeMapper.selectList(query).forEach(employee -> data.employees.put(employee.getId(), employee));
+                NameNationality triple = nameNationalityKey(employee);
+                if (triple != null) {
+                    triples.add(triple);
+                    if (!triple.chineseName().isEmpty()) {
+                        cnKeys.add(new ChineseNationality(triple.chineseName(), triple.nationality()));
+                    }
+                }
             }
         }
-        for (List<Long> ids : CollUtil.split(bindingIds, 200)) {
+        Set<Long> fetchIds = new LinkedHashSet<>(bindingIds);
+        if (includeFuzzyMatch && (!names.isEmpty() || !triples.isEmpty())) {
+            for (PersonnelEmployeeDO indexRow : employeeMapper.selectDuplicateCheckIndex()) {
+                if (data.employees.containsKey(indexRow.getId()) || lockedIds.contains(indexRow.getId())) {
+                    continue;
+                }
+                boolean hit = false;
+                NameNationality rowTriple = nameNationalityKey(indexRow);
+                if (rowTriple != null) {
+                    if (triples.contains(rowTriple)) {
+                        hit = true;
+                    } else if (!rowTriple.chineseName().isEmpty()
+                            && cnKeys.contains(new ChineseNationality(rowTriple.chineseName(), rowTriple.nationality()))) {
+                        hit = true;
+                    }
+                }
+                if (!hit) {
+                    String company = lower(indexRow.getCompany());
+                    if (company != null) {
+                        String cn = lower(indexRow.getChineseName());
+                        String en = lower(indexRow.getEnglishName());
+                        hit = (cn != null && names.contains(new NameCompany(cn, company)))
+                                || (en != null && names.contains(new NameCompany(en, company)));
+                    }
+                }
+                if (hit) {
+                    fetchIds.add(indexRow.getId());
+                }
+            }
+        }
+        fetchIds.removeAll(data.employees.keySet());
+        fetchIds.removeAll(lockedIds);
+        for (List<Long> ids : CollUtil.split(new ArrayList<>(fetchIds), 500)) {
             employeeMapper.selectList(PersonnelEmployeeDO::getId, ids)
                     .forEach(employee -> data.employees.put(employee.getId(), employee));
         }
@@ -584,6 +747,15 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 Object key = ReflectUtil.getFieldValue(employee, field);
                 if (key != null) {
                     data.naturalKeys.put(field + ":" + key, employee);
+                }
+            }
+            NameNationality triple = nameNationalityKey(employee);
+            if (triple != null) {
+                data.tripleCandidates.computeIfAbsent(triple, k -> new ArrayList<>()).add(employee);
+                if (!triple.chineseName().isEmpty()) {
+                    data.chineseOnlyCandidates
+                            .computeIfAbsent(new ChineseNationality(triple.chineseName(), triple.nationality()), k -> new ArrayList<>())
+                            .add(employee);
                 }
             }
             String company = lower(employee.getCompany());
@@ -598,9 +770,14 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 }
             }
         }
-        for (List<Long> ids : CollUtil.split(new ArrayList<>(data.employees.keySet()), 200)) {
-            profileMapper.selectList(PersonnelEmployeeCnProfileDO::getEmployeeId, ids)
-                    .forEach(profile -> data.profiles.put(profile.getEmployeeId(), profile));
+        if (includeFuzzyMatch) {
+            data.profiles.putAll(lockedProfiles);
+            List<Long> remainingProfileIds = data.employees.keySet().stream()
+                    .filter(id -> !lockedIds.contains(id)).toList();
+            for (List<Long> ids : CollUtil.split(remainingProfileIds, 500)) {
+                profileMapper.selectList(PersonnelEmployeeCnProfileDO::getEmployeeId, ids)
+                        .forEach(profile -> data.profiles.put(profile.getEmployeeId(), profile));
+            }
         }
         return data;
     }
@@ -621,9 +798,31 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         return IDENTITY_FIELDS.stream().anyMatch(field -> {
             Object before = ReflectUtil.getFieldValue(old, field);
             Object after = ReflectUtil.getFieldValue(incoming, field);
-            return before != null && after != null && !before.equals(after)
-                    && !("sex".equals(field) && (Integer.valueOf(0).equals(before) || Integer.valueOf(0).equals(after)));
+            if (before == null || after == null) {
+                return false;
+            }
+            if ("sex".equals(field) && (Integer.valueOf(0).equals(before) || Integer.valueOf(0).equals(after))) {
+                return false;
+            }
+            if ("chineseName".equals(field) || "englishName".equals(field)) {
+                return !normalizeIdentityText(before.toString()).equals(normalizeIdentityText(after.toString()));
+            }
+            return !before.equals(after);
         });
+    }
+
+    private String candidateDetail(PersonnelEmployeeDO employee) {
+        List<String> parts = new ArrayList<>();
+        if (StrUtil.isNotBlank(employee.getEmployeeNo())) {
+            parts.add(employee.getEmployeeNo());
+        }
+        if (StrUtil.isNotBlank(employee.getPosition())) {
+            parts.add(employee.getPosition());
+        }
+        if (StrUtil.isNotBlank(employee.getCompany())) {
+            parts.add(employee.getCompany());
+        }
+        return parts.isEmpty() ? null : String.join(" · ", parts);
     }
 
     private String time(LocalDateTime value) {
@@ -635,6 +834,26 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         return value == null ? null : value.trim().toLowerCase(Locale.ROOT);
     }
 
+    private String normalizeIdentityText(String value) {
+        return StrUtil.isBlank(value) ? "" : IDENTITY_SPACE_PATTERN.matcher(value.trim()).replaceAll(" ").toLowerCase(Locale.ROOT);
+    }
+
+    private NameNationality nameNationalityKey(PersonnelEmployeeDO employee) {
+        if (employee == null) {
+            return null;
+        }
+        String nationality = normalizeIdentityText(PersonnelCodeNormalizeUtils.normalizeNationality(employee.getNationality()));
+        if (nationality.isEmpty()) {
+            return null;
+        }
+        String chineseName = normalizeIdentityText(employee.getChineseName());
+        String englishName = normalizeIdentityText(employee.getEnglishName());
+        if (chineseName.isEmpty() && englishName.isEmpty()) {
+            return null;
+        }
+        return new NameNationality(chineseName, englishName, nationality);
+    }
+
     private String digest(MultipartFile file) throws IOException {
         try (InputStream stream = file.getInputStream()) {
             return DigestUtil.sha256Hex(stream);
@@ -642,8 +861,13 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     }
 
     private void invalid(ImportRow row, String reason) {
+        row.setMatched(null);
         row.getResult().setStatus("INVALID");
         row.getResult().setReason(reason);
+        row.getResult().setEmployeeId(null);
+        row.getResult().setEmployeeUpdateTime(null);
+        row.getResult().setCnProfileUpdateTime(null);
+        row.getResult().getCandidates().clear();
     }
 
     private void conflict(PersonnelImportCommitRespVO response, ImportRow row, String reason) {
@@ -656,10 +880,18 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     private record NameCompany(String name, String company) {
     }
 
+    private record NameNationality(String chineseName, String englishName, String nationality) {
+    }
+
+    private record ChineseNationality(String chineseName, String nationality) {
+    }
+
     private static class MatchData {
         private final Map<Long, PersonnelEmployeeDO> employees = new LinkedHashMap<>();
         private final Map<String, PersonnelEmployeeDO> naturalKeys = new HashMap<>();
         private final Map<NameCompany, List<PersonnelEmployeeDO>> candidates = new HashMap<>();
+        private final Map<NameNationality, List<PersonnelEmployeeDO>> tripleCandidates = new HashMap<>();
+        private final Map<ChineseNationality, List<PersonnelEmployeeDO>> chineseOnlyCandidates = new HashMap<>();
         private final Map<Long, PersonnelEmployeeCnProfileDO> profiles = new HashMap<>();
     }
 
