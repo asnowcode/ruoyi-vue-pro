@@ -28,13 +28,12 @@ public class CnpcCnReportExcelAdapter {
         employee.setChineseName(value(row, "*姓名"));
         employee.setChinaIdNo(value(row, "*身份证号码"));
         employee.setPassportNo(value(row, "*护照号码"));
-        employee.setBloodType(value(row, "*血型"));
-        employee.setSex(switch (String.valueOf(value(row, "*性别"))) {
-            case "男", "1" -> 1;
-            case "女", "2" -> 2;
-            case "未知", "0" -> 0;
-            default -> throw new IllegalArgumentException("性别无效");
-        });
+        employee.setBloodType(bloodType(value(row, "*血型")));
+        Integer parsedSex = sex(value(row, "*性别"));
+        if (parsedSex == null) {
+            throw new IllegalArgumentException("性别无效");
+        }
+        employee.setSex(parsedSex);
         String month = value(row, "出生年月");
         YearMonth yearMonth = month == null ? null : YearMonth.parse(month.replace('/', '-').replace('.', '-'),
                 DateTimeFormatter.ofPattern("uuuu-M"));

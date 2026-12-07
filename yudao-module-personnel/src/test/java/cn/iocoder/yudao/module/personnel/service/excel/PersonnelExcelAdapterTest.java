@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.personnel.service.excel;
 import cn.iocoder.yudao.module.personnel.service.excel.adapter.CnpcCnReportExcelAdapter;
 import cn.iocoder.yudao.module.personnel.service.excel.adapter.RosterGeneralExcelAdapter;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Map;
 
@@ -20,6 +22,24 @@ class PersonnelExcelAdapterTest {
         assertEquals("Alice", employee.getEnglishName());
         assertEquals("P1", employee.getPassportNo());
         assertEquals("Passed", employee.getOverseasSecurityTraining());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Status", "Duty Status", "排班/当班状态", " duty   status "})
+    void rosterNormalizesDutyAliasesAndPreservesPhoneAndFreeTextUniformSize(String header) {
+        var employee = new RosterGeneralExcelAdapter().adapt(Map.of(header, "休假中",
+                "Phone No.", "+227 90 12 34 56", "Uniform Size", "175 / XL (custom)"));
+
+        assertEquals("ON_LEAVE", employee.getDutyStatus());
+        assertEquals("+227 90 12 34 56", employee.getPhoneNo());
+        assertEquals("175 / XL (custom)", employee.getUniformSize());
+    }
+
+    @Test
+    void dutySpecificHeaderTakesPrecedenceOverLegacyStatus() {
+        var adapter = new RosterGeneralExcelAdapter();
+        assertEquals("STANDBY", adapter.adapt(Map.of("Duty Status", "待命", "Status", "当班")).getDutyStatus());
+        assertEquals("ON_DUTY", adapter.adapt(Map.of("Duty Status", " ", "Status", "当班")).getDutyStatus());
     }
 
     @Test

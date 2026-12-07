@@ -102,8 +102,8 @@ COMMENT ON COLUMN personnel_employee.plant IS '所属厂区（字典 personnel_p
 COMMENT ON COLUMN personnel_employee.area IS '初始入场/报到物理大区（合并 Area / Location）';
 COMMENT ON COLUMN personnel_employee.work_location IS '具体工作地点/作业岗位区 (Work Location)';
 COMMENT ON COLUMN personnel_employee.living_camp IS '当前活动居住营地 (Living Camp)';
-COMMENT ON COLUMN personnel_employee.company IS '承包商 (Company)';
-COMMENT ON COLUMN personnel_employee.contractor IS '分包商 (Contractor)';
+COMMENT ON COLUMN personnel_employee.company IS '所属公司 (Company)';
+COMMENT ON COLUMN personnel_employee.contractor IS '合同公司 (Contractor)';
 COMMENT ON COLUMN personnel_employee.employment_status IS '在职状态：ACTIVE(在职)/DEMOBILIZED(已撤场)';
 COMMENT ON COLUMN personnel_employee.duty_status IS '排班状态 (Status：当班/休假/待命等)';
 

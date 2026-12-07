@@ -105,7 +105,15 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         when(dictDataApi.getDictDataList("personnel_cn_attribute"))
                 .thenReturn(List.of(new DictDataRespDTO().setValue("CNPC").setLabel("中石油"),
                         new DictDataRespDTO().setValue("NON_CNPC").setLabel("非中石油")));
-        when(configApi.getConfigValueByKey("personnel.area.plant-mapping")).thenReturn("{\"Agadem\":\"Plant-A\"}");
+        when(configApi.getConfigValueByKey("personnel.area.plant-mapping")).thenReturn("{\"Goumeri\":\"PLANT_1\"}");
+        when(dictDataApi.getDictDataList("personnel_area")).thenReturn(List.of(
+                new DictDataRespDTO().setValue("Goumeri"), new DictDataRespDTO().setValue("CustomArea")));
+        when(dictDataApi.getDictDataList("personnel_plant")).thenReturn(List.of(
+                new DictDataRespDTO().setValue("PLANT_1").setLabel("一厂"),
+                new DictDataRespDTO().setValue("PLANT_2").setLabel("二厂"),
+                new DictDataRespDTO().setValue("PLANT_3").setLabel("Plant Three"),
+                new DictDataRespDTO().setValue("PLANT_OLD").setLabel("旧厂")
+                        .setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.DISABLE.getStatus())));
     }
 
     @AfterEach
@@ -135,14 +143,176 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"On Vacation,ON_LEAVE", "Vacation,ON_LEAVE", "休假中,ON_LEAVE", "unknown,STANDBY", ",STANDBY"})
+    void importStoresCanonicalDutyStatusOnCreateAndUpdate(String raw, String expected) throws Exception {
+        var data = roster("Alice", "P1");
+        data.put("Status", raw);
+        var file = file(ROSTER_1, 1, List.of(data));
+        assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
+        var saved = employeeMapper.selectList().getFirst();
+        assertEquals(expected, saved.getDutyStatus());
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(saved.getId()).setDutyStatus("ON_DUTY"));
+        assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
+        assertEquals(expected, employeeMapper.selectById(saved.getId()).getDutyStatus());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"CNPC_CN_REPORT,ON_DUTY", "CNPC_CN_REPORT,ON_LEAVE", "ROSTER_GENERAL,ON_DUTY", "ROSTER_GENERAL,ON_LEAVE"})
+    void importWithoutDutyColumnDefaultsOnCreateAndPreservesDutyOnUpdate(String template, String duty) throws Exception {
+        boolean cnReport = "CNPC_CN_REPORT".equals(template);
+        var headers = cnReport ? CN : ROSTER_1.stream().filter(header -> !"Status".equals(header)).toList();
+        var data = cnReport ? cn("张三", "P1") : roster("Alice", "P1");
+        var file = file(headers, cnReport ? 6 : 1, List.of(data));
+        assertTrue(commit(file, template).isSuccess());
+        var saved = employeeMapper.selectList().getFirst();
+        assertEquals("STANDBY", saved.getDutyStatus());
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(saved.getId()).setDutyStatus(duty));
+
+        assertTrue(commit(file, template).isSuccess());
+
+        assertEquals(duty, employeeMapper.selectById(saved.getId()).getDutyStatus());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"尼日尔", "尼方", "Niger", "NE", "nigerien", "Nigérien", "Nigérienne"})
+    void importStoresCanonicalNigerienNationality(String raw) throws Exception {
+        var data = roster("Alice", "P1");
+        data.put("Nationality", raw);
+        var file = file(ROSTER_1, 1, List.of(data));
+        assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
+        assertEquals("Nigerien", employeeMapper.selectList().getFirst().getNationality());
+    }
+
+    @ParameterizedTest
+    @CsvSource({" goumeri ,Goumeri,PLANT_1", " customarea ,CustomArea,"})
+    void importUsesDictionaryAreaBeforePlantDerivationOnCreateAndUpdate(String raw, String area, String plant) throws Exception {
+        var data = roster("Alice", "P1");
+        data.put("Area", raw);
+        var file = file(ROSTER_1, 1, List.of(data));
+        assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
+        var saved = employeeMapper.selectList().getFirst();
+        assertEquals(area, saved.getArea());
+        assertEquals(plant, saved.getPlant());
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(saved.getId()).setArea("OldArea"));
+        assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
+        assertEquals(area, employeeMapper.selectById(saved.getId()).getArea());
+        assertEquals(plant, employeeMapper.selectById(saved.getId()).getPlant());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,Niamey,,", "true,,,", "true,Niamey,PLANT_2,PLANT_2", "true,,PLANT_2,PLANT_2",
+            "false,Niamey,PLANT_2,PLANT_2", "false,,PLANT_2,PLANT_2", "true,Goumeri,PLANT_2,PLANT_1"})
+    void importPlantUsesMappingOrExplicitValueAndClearsStalePlant(boolean update, String area, String plant, String expected) throws Exception {
+        if (update) {
+            var existing = employee("Alice", "P1", "E1");
+            employeeMapper.updateById(new PersonnelEmployeeDO().setId(existing.getId()).setArea("Goumeri").setPlant("PLANT_1"));
+        }
+        var headers = new ArrayList<>(ROSTER_1);
+        headers.add("Plant");
+        var data = roster("Alice", "P1");
+        data.put("Area", area);
+        data.put("Plant", plant);
+
+        assertTrue(commit(file(headers, 1, List.of(data)), "ROSTER_GENERAL").isSuccess());
+
+        var saved = employeeMapper.selectList().getFirst();
+        assertEquals(area, saved.getArea());
+        assertEquals(expected, saved.getPlant());
+    }
+
+    @Test
+    void cnReportWithoutAreaKeepsStoredAreaAndPlant() throws Exception {
+        var file = file(CN, 6, List.of(cn("张三", "P1")));
+        assertTrue(commit(file, "CNPC_CN_REPORT").isSuccess());
+        var saved = employeeMapper.selectList().getFirst();
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(saved.getId()).setArea("Goumeri").setPlant("PLANT_1"));
+
+        assertTrue(commit(file, "CNPC_CN_REPORT").isSuccess());
+
+        assertEquals("Goumeri", employeeMapper.selectById(saved.getId()).getArea());
+        assertEquals("PLANT_1", employeeMapper.selectById(saved.getId()).getPlant());
+    }
+
+    @Test
+    void rosterUpdateWithoutAreaOrPlantColumnKeepsStoredValues() throws Exception {
+        var existing = employee("Alice", "P1", "E1");
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(existing.getId())
+                .setArea("Goumeri").setPlant("PLANT_1").setDutyStatus("ON_DUTY"));
+
+        var noAreaNoPlant = ROSTER_1.stream().filter(h -> !"Area".equals(h)).toList();
+        var row1 = roster("Alice", "P1");
+        row1.put("Position", "Lead Operator");
+        row1.put("Status", "ON_DUTY");
+        assertTrue(commit(file(noAreaNoPlant, 1, List.of(row1)), "ROSTER_GENERAL").isSuccess());
+        var after1 = employeeMapper.selectById(existing.getId());
+        assertEquals("Goumeri", after1.getArea());
+        assertEquals("PLANT_1", after1.getPlant());
+        assertEquals("Lead Operator", after1.getPosition());
+
+        var plantOnly = new ArrayList<>(noAreaNoPlant);
+        plantOnly.add("Plant");
+        var row2 = roster("Alice", "P1");
+        row2.put("Plant", "PLANT_2");
+        row2.put("Status", "ON_DUTY");
+        assertTrue(commit(file(plantOnly, 1, List.of(row2)), "ROSTER_GENERAL").isSuccess());
+        var after2 = employeeMapper.selectById(existing.getId());
+        assertEquals("Goumeri", after2.getArea());
+        assertEquals("PLANT_1", after2.getPlant());
+
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(existing.getId())
+                .setArea("Niamey").setPlant("PLANT_1"));
+        assertTrue(commit(file(plantOnly, 1, List.of(row2)), "ROSTER_GENERAL").isSuccess());
+        var after3 = employeeMapper.selectById(existing.getId());
+        assertEquals("Niamey", after3.getArea());
+        assertEquals("PLANT_2", after3.getPlant());
+
+        var row4 = roster("Alice", "P1");
+        row4.put("Area", "");
+        row4.put("Status", "ON_DUTY");
+        assertTrue(commit(file(ROSTER_1, 1, List.of(row4)), "ROSTER_GENERAL").isSuccess());
+        var after4 = employeeMapper.selectById(existing.getId());
+        assertNull(after4.getArea());
+        assertEquals("PLANT_2", after4.getPlant());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PLANT_1,PLANT_1", "plant_1,PLANT_1", "一厂,PLANT_1", " 一厂 ,PLANT_1", "plant three,PLANT_3"})
+    void importResolvesPlantCodeAndLabelCaseInsensitively(String raw, String expected) throws Exception {
+        var headers = new ArrayList<>(ROSTER_1);
+        headers.add("所属厂区");
+        var data = roster("Alice", "P1");
+        data.put("所属厂区", raw);
+
+        assertTrue(commit(file(headers, 1, List.of(data)), "ROSTER_GENERAL").isSuccess());
+
+        assertEquals(expected, employeeMapper.selectList().getFirst().getPlant());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"未分配厂区", "未知厂区", "BOGUS", "PLANT_OLD", "旧厂"})
+    void importRejectsUnknownOrDisabledPlantTextInPreview(String raw) throws Exception {
+        var headers = new ArrayList<>(ROSTER_1);
+        headers.add("所属厂区");
+        var data = roster("Alice", "P1");
+        data.put("所属厂区", raw);
+        var file = file(headers, 1, List.of(data));
+
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+
+        assertEquals("INVALID", preview.getRows().getFirst().getStatus());
+        assertFalse(service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)).isSuccess());
+        assertEquals(0L, employeeMapper.selectCount());
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {1, 3, 4})
     void adaptsExactRosterHeadersAndNormalizesNationalityAndKeys(int headerRow) throws Exception {
         List<String> headers = switch (headerRow) { case 1 -> ROSTER_1; case 3 -> ROSTER_3; default -> ROSTER_4; };
         Map<String, String> data = roster("Alice", " p - 123 ");
         data.put("No.", "42");
         data.put("Nationality", " CN ");
-        data.put("Area", "Agadem");
-        data.put("Location", "Agadem");
+        data.put("Area", "Goumeri");
+        data.put("Location", "Goumeri");
         data.put("Living Camp", "Camp A");
         data.put("LivingCamp", "Camp A");
         data.put("China I.D. No.", "110105199001010010");
@@ -162,7 +332,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         assertEquals("110105199001010010", employee.getChinaIdNo());
         assertNull(employee.getLocalIdNo());
         assertNull(employee.getEmployeeNo());
-        assertEquals("Plant-A", employee.getPlant());
+        assertEquals("PLANT_1", employee.getPlant());
         assertEquals("Camp A", employee.getLivingCamp());
         assertEquals(LocalDate.of(2026, 3, 4), employee.getShiftArrivalDate());
         assertEquals(headerRow == 1 ? "Passed" : null, employee.getOverseasSecurityTraining());
@@ -841,8 +1011,13 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     void bindCannotChangeLockedIdentityAndRejectsMultipleRowsForOneTarget() throws Exception {
         var employee = employee("Alice", "OLD", "E1");
         employee.setCompany("Company");
+        employee.setBloodType("A");
         employeeMapper.updateById(employee);
-        var caseFile = file(ROSTER_1, 1, List.of(roster("alice", "NEW")));
+        List<String> headers = new ArrayList<>(ROSTER_1);
+        headers.add("Blood Type");
+        var mismatchRow = roster("Alice", "NEW");
+        mismatchRow.put("Blood Type", "B");
+        var caseFile = file(headers, 1, List.of(mismatchRow));
         var casePreview = service.previewImport(caseFile, "ROSTER_GENERAL", 12L);
         var casePayload = payload(casePreview);
         bind(casePayload, casePreview.getRows().getFirst());
@@ -851,8 +1026,12 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         assertEquals(IMPORT_IDENTITY_LOCKED.getMsg(), locked.getConflicts().getFirst().getReason());
         var file = file(ROSTER_1, 1, List.of(roster("Alice", "P2"), roster("Alice", "P3")));
         var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+        assertTrue(preview.getRows().stream().allMatch(row -> "CONFLICT_NEED_REVIEW".equals(row.getStatus())));
         var payload = payload(preview);
         preview.getRows().forEach(row -> bind(payload, row));
+        var multiBind = service.commitImport(file, "ROSTER_GENERAL", 12L, payload);
+        assertFalse(multiBind.isSuccess());
+        assertEquals("多行绑定同一员工", multiBind.getConflicts().getFirst().getReason());
         assertFalse(service.commitImport(file, "ROSTER_GENERAL", 12L, payload).isSuccess());
         assertEquals("OLD", employeeMapper.selectById(employee.getId()).getPassportNo());
     }
@@ -1002,6 +1181,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         var roster = roster("Alice", "OLD");
         roster.put("Chinese Name", "张三");
         roster.put("Nationality", "Chinese");
+        roster.put("China I.D. No.", "110105199001010010");
         roster.remove("Company");
         assertTrue(commit(file(ROSTER_1, 1, List.of(roster)), "ROSTER_GENERAL").isSuccess());
         var employee = employeeMapper.selectList().getFirst();
@@ -1012,7 +1192,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         data.put("出生年月", "1990-01");
         var file = file(CN, 6, List.of(data));
         var preview = service.previewImport(file, "CNPC_CN_REPORT", 12L);
-        assertEquals(bindRow ? "CREATE" : "UPDATE", preview.getRows().getFirst().getStatus());
+        assertEquals(bindRow ? "CONFLICT_NEED_REVIEW" : "UPDATE", preview.getRows().getFirst().getStatus());
         var payload = payload(preview);
         if (bindRow) {
             var target = employeeMapper.selectById(employee.getId());
@@ -1121,6 +1301,262 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
             workbook.write(bytes);
             return new MockMultipartFile("file", "personnel.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes.toByteArray());
         }
+    }
+
+    @Test
+    void threeTupleDuplicateMatchesChineseAndForeignWithoutCompany() throws Exception {
+        var cnExisting = new PersonnelEmployeeDO().setDeptId(12L).setChineseName("李强")
+                .setEnglishName("Li Qiang").setNationality("Chinese");
+        var neExisting = new PersonnelEmployeeDO().setDeptId(12L)
+                .setEnglishName("Moussa Abdou").setNationality("Nigerien");
+        DataPermissionUtils.executeIgnore(() -> {
+            employeeMapper.insert(cnExisting);
+            employeeMapper.insert(neExisting);
+        });
+        var cnRow = new LinkedHashMap<String, String>();
+        cnRow.put("Chinese Name", "李强");
+        cnRow.put("English Name", "Li Qiang");
+        cnRow.put("Nationality", "中国 (Chinese)");
+        cnRow.put("China I.D. No.", "110101199001011237");
+        cnRow.put("Position", "Supervisor");
+        var neRow = new LinkedHashMap<String, String>();
+        neRow.put("English Name", "moussa   abdou");
+        neRow.put("Nationality", "Nigérien");
+        neRow.put("Position", "Operator");
+
+        var file = file(ROSTER_1, 1, List.of(cnRow, neRow));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
+
+        assertEquals(2, preview.getRows().size());
+        assertEquals("CONFLICT_NEED_REVIEW", preview.getRows().get(0).getStatus());
+        assertEquals(List.of(cnExisting.getId()), preview.getRows().get(0).getCandidates().stream()
+                .map(PersonnelImportPreviewRespVO.Candidate::getEmployeeId).toList());
+        assertEquals("CONFLICT_NEED_REVIEW", preview.getRows().get(1).getStatus());
+        assertEquals(List.of(neExisting.getId()), preview.getRows().get(1).getCandidates().stream()
+                .map(PersonnelImportPreviewRespVO.Candidate::getEmployeeId).toList());
+
+        var req = payload(preview);
+        var bindRes = new PersonnelImportCommitReqVO.Resolution();
+        bindRes.setRowIndex(2);
+        bindRes.setAction(BIND_EMPLOYEE);
+        bindRes.setTargetEmployeeId(cnExisting.getId());
+        req.getExpectedRows().get(0).setEmployeeId(cnExisting.getId());
+        req.getExpectedRows().get(0).setEmployeeUpdateTime(preview.getRows().get(0).getCandidates().getFirst().getEmployeeUpdateTime());
+        var neBindRes = new PersonnelImportCommitReqVO.Resolution();
+        neBindRes.setRowIndex(3);
+        neBindRes.setAction(BIND_EMPLOYEE);
+        neBindRes.setTargetEmployeeId(neExisting.getId());
+        req.getExpectedRows().get(1).setEmployeeId(neExisting.getId());
+        req.getExpectedRows().get(1).setEmployeeUpdateTime(preview.getRows().get(1).getCandidates().getFirst().getEmployeeUpdateTime());
+        req.getResolutions().addAll(List.of(bindRes, neBindRes));
+
+        var committed = service.commitImport(file, "ROSTER_GENERAL", 12L, req);
+        assertTrue(committed.isSuccess(), committed.toString());
+        assertEquals(2, committed.getUpdated());
+        assertEquals("Supervisor", employeeMapper.selectById(cnExisting.getId()).getPosition());
+        assertEquals("Operator", employeeMapper.selectById(neExisting.getId()).getPosition());
+        // Preserves canonical DB spelling when binding case/whitespace variant
+        assertEquals("Moussa Abdou", employeeMapper.selectById(neExisting.getId()).getEnglishName());
+    }
+
+    @Test
+    void commitBlocksInvalidEvenWithSkipAndRejectsForgedBindOnCreate() throws Exception {
+        var validRow = roster("Valid One", "P1");
+        var badRow = roster("Bad Sex", "P2");
+        List<String> headers = new ArrayList<>(ROSTER_1);
+        headers.add("性别");
+        badRow.put("性别", "INVALID_SEX");
+        var badFile = file(headers, 1, List.of(validRow, badRow));
+        var badPreview = service.previewImport(badFile, "ROSTER_GENERAL", 12L);
+        assertEquals("INVALID", badPreview.getRows().get(1).getStatus());
+        assertEquals("Bad Sex", badPreview.getRows().get(1).getEnglishName());
+
+        var skipInvalidReq = payload(badPreview);
+        var skipRes = new PersonnelImportCommitReqVO.Resolution();
+        skipRes.setRowIndex(3);
+        skipRes.setAction(SKIP);
+        skipInvalidReq.getResolutions().add(skipRes);
+        var blocked = service.commitImport(badFile, "ROSTER_GENERAL", 12L, skipInvalidReq);
+        assertFalse(blocked.isSuccess());
+        assertEquals(0L, employeeMapper.selectCount());
+
+        var existing = employee("Target", "P99", "E99");
+        var createFile = file(ROSTER_1, 1, List.of(roster("Brand New", "P88")));
+        var createPreview = service.previewImport(createFile, "ROSTER_GENERAL", 12L);
+        var forgedReq = payload(createPreview);
+        var forgedRes = new PersonnelImportCommitReqVO.Resolution();
+        forgedRes.setRowIndex(2);
+        forgedRes.setAction(BIND_EMPLOYEE);
+        forgedRes.setTargetEmployeeId(existing.getId());
+        forgedReq.getResolutions().add(forgedRes);
+        assertFalse(service.commitImport(createFile, "ROSTER_GENERAL", 12L, forgedReq).isSuccess());
+        assertEquals(1L, employeeMapper.selectCount());
+    }
+
+    @Test
+    void updateRowCanBeExplicitlySkippedAndInFileTriplesAndCrossTemplateAreCaught() throws Exception {
+        var existing = employee("Alice", "P1", "E1");
+        var updateFile = file(ROSTER_1, 1, List.of(roster("Alice", "P1")));
+        var updatePreview = service.previewImport(updateFile, "ROSTER_GENERAL", 12L);
+        assertEquals("UPDATE", updatePreview.getRows().getFirst().getStatus());
+        var skipReq = payload(updatePreview);
+        var skip = new PersonnelImportCommitReqVO.Resolution();
+        skip.setRowIndex(2);
+        skip.setAction(SKIP);
+        skipReq.getResolutions().add(skip);
+        var skipResult = service.commitImport(updateFile, "ROSTER_GENERAL", 12L, skipReq);
+        assertTrue(skipResult.isSuccess());
+        assertEquals(1, skipResult.getSkipped());
+        assertEquals(0, skipResult.getUpdated());
+
+        // Cross-template: CNPC_CN_REPORT (no englishName) vs ROSTER_GENERAL (with englishName) + legacy DB nationality
+        var cnLegacy = new PersonnelEmployeeDO().setDeptId(12L).setChineseName("王强").setNationality("中国");
+        DataPermissionUtils.executeIgnore(() -> employeeMapper.insert(cnLegacy));
+        var rosterRow = new LinkedHashMap<String, String>();
+        rosterRow.put("Chinese Name", "王强");
+        rosterRow.put("English Name", "Wang Qiang");
+        rosterRow.put("Nationality", "Chinese");
+        rosterRow.put("China I.D. No.", "110101199001011237");
+        var crossPreview = service.previewImport(file(ROSTER_1, 1, List.of(rosterRow)), "ROSTER_GENERAL", 12L);
+        assertEquals("CONFLICT_NEED_REVIEW", crossPreview.getRows().getFirst().getStatus());
+        assertEquals(List.of(cnLegacy.getId()), crossPreview.getRows().getFirst().getCandidates().stream()
+                .map(PersonnelImportPreviewRespVO.Candidate::getEmployeeId).toList());
+
+        // In-file 3-tuple duplicate without natural keys marks both rows INVALID
+        var dup1 = new LinkedHashMap<String, String>();
+        dup1.put("English Name", "Same Person");
+        dup1.put("Nationality", "Nigerien");
+        var dup2 = new LinkedHashMap<String, String>();
+        dup2.put("English Name", "same   person");
+        dup2.put("Nationality", "Nigérien");
+        var dupPreview = service.previewImport(file(ROSTER_1, 1, List.of(dup1, dup2)), "ROSTER_GENERAL", 12L);
+        assertEquals("INVALID", dupPreview.getRows().get(0).getStatus());
+        assertEquals("INVALID", dupPreview.getRows().get(1).getStatus());
+
+        // Chinese-only headers with * required markers + bloodType + bilingual nationality + new duty status + China ID
+        List<String> cnHeaders = List.of("*所属部门", "*中文姓名", "*英文姓名", "*国籍", "中国身份证号", "性别", "出生日期", "血型", "排班状态");
+        var cnOnlyRow = new LinkedHashMap<String, String>();
+        cnOnlyRow.put("*所属部门", "Production");
+        cnOnlyRow.put("*中文姓名", "赵六");
+        cnOnlyRow.put("*英文姓名", "Zhao Liu");
+        cnOnlyRow.put("*国籍", "中国 (Chinese)");
+        cnOnlyRow.put("中国身份证号", "11010519491231002X");
+        cnOnlyRow.put("性别", "女");
+        cnOnlyRow.put("出生日期", "1992-08-09 00:00:00");
+        cnOnlyRow.put("血型", "AB型");
+        cnOnlyRow.put("排班状态", "在岗(OnDuty)");
+        var cnOnlyPreview = service.previewImport(file(cnHeaders, 1, List.of(cnOnlyRow)), "ROSTER_GENERAL", null);
+        assertEquals("CREATE", cnOnlyPreview.getRows().getFirst().getStatus());
+        assertTrue(service.commitImport(file(cnHeaders, 1, List.of(cnOnlyRow)), "ROSTER_GENERAL", null, payload(cnOnlyPreview)).isSuccess());
+        var savedCn = employeeMapper.selectList().stream().filter(e -> "赵六".equals(e.getChineseName())).findFirst().orElseThrow();
+        assertEquals(2, savedCn.getSex());
+        assertEquals(LocalDate.of(1992, 8, 9), savedCn.getBirthDate());
+        assertEquals("AB", savedCn.getBloodType());
+        assertEquals("ON_DUTY", savedCn.getDutyStatus());
+        assertEquals(existing.getId(), employeeMapper.selectById(existing.getId()).getId());
+
+        // Missing China ID for Chinese employee is strictly rejected as INVALID
+        var cnMissingId = new LinkedHashMap<String, String>(cnOnlyRow);
+        cnMissingId.put("*中文姓名", "无证人员");
+        cnMissingId.put("*英文姓名", "No Id");
+        cnMissingId.put("中国身份证号", "");
+        var missingIdPreview = service.previewImport(file(cnHeaders, 1, List.of(cnMissingId)), "ROSTER_GENERAL", null);
+        assertEquals("INVALID", missingIdPreview.getRows().getFirst().getStatus());
+        assertTrue(missingIdPreview.getRows().getFirst().getReason().contains("中国身份证号"));
+    }
+
+    @Test
+    void homonymsWithDistinctKeysSlashDeptInvalidBloodTypeCreateSkipAndNonCandidateBind() throws Exception {
+        // Two homonyms with distinct passports & China IDs succeed in one file
+        var hom1 = roster("Same Name", "PASS1");
+        hom1.put("Chinese Name", "张伟");
+        hom1.put("Nationality", "Chinese");
+        hom1.put("China I.D. No.", "110101199001011237");
+        var hom2 = roster("Same Name", "PASS2");
+        hom2.put("Chinese Name", "张伟");
+        hom2.put("Nationality", "Chinese");
+        hom2.put("China I.D. No.", "11010519491231002X");
+        var homFile = file(ROSTER_1, 1, List.of(hom1, hom2));
+        var homPreview = service.previewImport(homFile, "ROSTER_GENERAL", 12L);
+        assertTrue(homPreview.getRows().stream().allMatch(r -> "CREATE".equals(r.getStatus())));
+        assertTrue(service.commitImport(homFile, "ROSTER_GENERAL", 12L, payload(homPreview)).isSuccess());
+
+        // Slash-only department placeholder falls back cleanly to defaultDeptId without throwing
+        List<String> deptHeaders = new ArrayList<>(ROSTER_1);
+        deptHeaders.addAll(List.of("Department", "Blood Type"));
+        var slashRow = roster("Slash Dept", "PASS3");
+        slashRow.put("Department", "///");
+        slashRow.put("Blood Type", "A+");
+        var slashFile = file(deptHeaders, 1, List.of(slashRow));
+        var slashPreview = service.previewImport(slashFile, "ROSTER_GENERAL", 12L);
+        assertEquals("CREATE", slashPreview.getRows().getFirst().getStatus());
+
+        // Invalid blood type is rejected as INVALID
+        var badBlood = roster("Bad Blood", "PASS4");
+        badBlood.put("Blood Type", "C型");
+        var badBloodPreview = service.previewImport(file(deptHeaders, 1, List.of(badBlood)), "ROSTER_GENERAL", 12L);
+        assertEquals("INVALID", badBloodPreview.getRows().getFirst().getStatus());
+
+        // SKIP on a CREATE row is rejected
+        var skipCreateReq = payload(slashPreview);
+        var skipCreate = new PersonnelImportCommitReqVO.Resolution();
+        skipCreate.setRowIndex(2);
+        skipCreate.setAction(SKIP);
+        skipCreateReq.getResolutions().add(skipCreate);
+        assertFalse(service.commitImport(slashFile, "ROSTER_GENERAL", 12L, skipCreateReq).isSuccess());
+
+        // BIND_EMPLOYEE on CONFLICT_NEED_REVIEW with an in-scope non-candidate employeeId is rejected
+        var unrelated = employee("Unrelated Person", "PASS99", "EMP99");
+        var conflictRow = new LinkedHashMap<String, String>();
+        conflictRow.put("Chinese Name", "张伟");
+        conflictRow.put("English Name", "Same Name");
+        conflictRow.put("Nationality", "Chinese");
+        conflictRow.put("China I.D. No.", "110105199001010010");
+        var conflictFile = file(ROSTER_1, 1, List.of(conflictRow));
+        var conflictPreview = service.previewImport(conflictFile, "ROSTER_GENERAL", 12L);
+        assertEquals("CONFLICT_NEED_REVIEW", conflictPreview.getRows().getFirst().getStatus());
+        var badBindReq = payload(conflictPreview);
+        var badBind = new PersonnelImportCommitReqVO.Resolution();
+        badBind.setRowIndex(2);
+        badBind.setAction(BIND_EMPLOYEE);
+        badBind.setTargetEmployeeId(unrelated.getId());
+        badBindReq.getExpectedRows().getFirst().setEmployeeId(unrelated.getId());
+        badBindReq.getExpectedRows().getFirst().setEmployeeUpdateTime(unrelated.getUpdateTime().toString());
+        badBindReq.getResolutions().add(badBind);
+        assertFalse(service.commitImport(conflictFile, "ROSTER_GENERAL", 12L, badBindReq).isSuccess());
+    }
+
+    @Test
+    void standardHeadersPopulatePreviewSummaryAndExtraColumns() throws Exception {
+        List<String> headers = new ArrayList<>(ROSTER_1);
+        headers.addAll(List.of("Department", "Employee No.", "Sex", "Birth Date", "Blood Type", "Email"));
+        var row = roster("Li Ming", "P99");
+        row.put("Department", "Production");
+        row.put("Employee No.", "EMP-99");
+        row.put("Chinese Name", "李明");
+        row.put("Nationality", "Chine");
+        row.put("China I.D. No.", "110101199001011237");
+        row.put("Sex", "男");
+        row.put("Birth Date", "1990-05-15");
+        row.put("Blood Type", "O型");
+        row.put("Email", "liming@example.com");
+
+        var file = file(headers, 1, List.of(row));
+        var preview = service.previewImport(file, "ROSTER_GENERAL", null);
+        var previewRow = preview.getRows().getFirst();
+        assertEquals("CREATE", previewRow.getStatus());
+        assertEquals("EMP99", previewRow.getEmployeeNo());
+        assertEquals("李明", previewRow.getChineseName());
+        assertEquals("Li Ming", previewRow.getEnglishName());
+        assertEquals("Chinese", previewRow.getNationality());
+        assertEquals("Production", previewRow.getDeptName());
+
+        assertTrue(service.commitImport(file, "ROSTER_GENERAL", null, payload(preview)).isSuccess());
+        var saved = employeeMapper.selectList().getFirst();
+        assertEquals(1, saved.getSex());
+        assertEquals(LocalDate.of(1990, 5, 15), saved.getBirthDate());
+        assertEquals("O", saved.getBloodType());
+        assertEquals("liming@example.com", saved.getEmail());
     }
 
     private PersonnelEmployeeDO employee(String name, String passport, String number) {

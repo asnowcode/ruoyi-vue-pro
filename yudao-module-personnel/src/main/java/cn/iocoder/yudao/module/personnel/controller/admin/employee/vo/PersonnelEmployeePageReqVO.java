@@ -21,6 +21,14 @@ public class PersonnelEmployeePageReqVO extends cn.iocoder.yudao.framework.commo
     @Size(max = 128)
     private String name;
 
+    @Schema(description = "关键词，模糊匹配员工编号、中文姓名、英文姓名")
+    @Size(max = 128)
+    private String keyword;
+
+    @Schema(description = "area")
+    @Size(max = 64)
+    private String area;
+
     @Schema(description = "employeeNo")
     @Size(max = 64)
     private String employeeNo;

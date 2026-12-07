@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.personnel.util;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -36,6 +37,8 @@ class PersonnelCodeNormalizeUtilsTest {
     void blankValuesBecomeNull(String value) {
         assertNull(PersonnelCodeNormalizeUtils.normalizeNaturalKey(value));
         assertNull(PersonnelCodeNormalizeUtils.normalizeNationality(value));
+        assertEquals("STANDBY", PersonnelCodeNormalizeUtils.normalizeDutyStatus(value));
+        assertEquals("International", PersonnelCodeNormalizeUtils.normalizeNationalityBucket(value));
         assertNull(PersonnelCodeNormalizeUtils.birthDateFromChinaId(value));
     }
 
@@ -47,7 +50,37 @@ class PersonnelCodeNormalizeUtilsTest {
 
     @Test
     void otherNationalitiesAreTrimmedAndPreserved() {
-        assertEquals("Niger", PersonnelCodeNormalizeUtils.normalizeNationality(" Niger "));
+        assertEquals("French", PersonnelCodeNormalizeUtils.normalizeNationality(" French "));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"尼日尔", "尼方", "Niger", "NE", "nigerien", " Nigerien "})
+    void nigerienNationalityAliases(String raw) {
+        assertEquals("Nigerien", PersonnelCodeNormalizeUtils.normalizeNationality(raw));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Nigérien", "Nigérienne", "NÍGÉRIEN", "Nigérien", "Nígérïènne"})
+    void accentedNigerienAliasesNormalizeAndBucketAsNigerien(String raw) {
+        assertEquals("Nigerien", PersonnelCodeNormalizeUtils.normalizeNationality(raw));
+        assertEquals("Nigerien", PersonnelCodeNormalizeUtils.normalizeNationalityBucket(raw));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ON_DUTY,ON_DUTY", "on_duty,ON_DUTY", " on duty ,ON_DUTY", "当班,ON_DUTY", "在岗,ON_DUTY",
+            "ON_LEAVE,ON_LEAVE", "on_leave,ON_LEAVE", " on leave ,ON_LEAVE", "休假,ON_LEAVE", "休假中,ON_LEAVE",
+            "On Vacation,ON_LEAVE", "Vacation,ON_LEAVE", "on_vacation,ON_LEAVE",
+            "STANDBY,STANDBY", " standby ,STANDBY", "待命,STANDBY", " Custom status ,STANDBY"})
+    void normalizesDutyCodesAndLabelsAndDefaultsToStandby(String raw, String expected) {
+        assertEquals(expected, PersonnelCodeNormalizeUtils.normalizeDutyStatus(raw));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"中国,Chinese", "中方,Chinese", "China,Chinese", "CN,Chinese", " chinese ,Chinese",
+            "尼日尔,Nigerien", "尼方,Nigerien", "Niger,Nigerien", "NE,Nigerien", " nigerien ,Nigerien",
+            "印度,International", "French,International", "International,International", "Unknown,International"})
+    void nationalityBucketsMatchFrontendAliases(String raw, String expected) {
+        assertEquals(expected, PersonnelCodeNormalizeUtils.normalizeNationalityBucket(raw));
     }
 
     @Test

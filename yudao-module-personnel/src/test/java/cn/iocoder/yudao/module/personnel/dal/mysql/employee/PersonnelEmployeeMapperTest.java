@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.personnel.dal.mysql.employee;
 
 import cn.iocoder.yudao.framework.mybatis.core.util.MyBatisUtils;
+import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelEmployeePageReqVO;
 import cn.iocoder.yudao.framework.tenant.config.TenantProperties;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.db.TenantDatabaseInterceptor;
@@ -16,6 +17,9 @@ import jakarta.annotation.Resource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -118,6 +122,112 @@ class PersonnelEmployeeMapperTest extends BaseDbUnitTest {
         assertEquals(current.getId(), saved.getId());
         assertEquals(current.getExpiryDate(), saved.getExpiryDate());
         assertNull(permitMapper.selectCurrentByEmployeeIdAndCategory(employee.getId(), "ENTRY_VISA"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"employeeNo", "chineseName", "englishName"})
+    void keywordMatchesOnlyRosterNamesAndNumberWithinAreaDepartmentAndTenant(String field) {
+        PersonnelEmployeeDO target = insertEmployee(12L, "EMP1");
+        PersonnelEmployeeDO wrongArea = insertEmployee(12L, "EMP2");
+        PersonnelEmployeeDO wrongDept = insertEmployee(13L, "EMP3");
+        PersonnelEmployeeDO deleted = insertEmployee(12L, "EMP4");
+        TenantContextHolder.setTenantId(2L);
+        PersonnelEmployeeDO wrongTenant = insertEmployee(12L, "EMP5");
+        for (PersonnelEmployeeDO employee : List.of(target, wrongArea, wrongDept, deleted, wrongTenant)) {
+            TenantContextHolder.setTenantId(employee == wrongTenant ? 2L : 1L);
+            employee.setArea(employee == wrongArea ? "Goumeri Annex" : "Goumeri");
+            cn.hutool.core.util.ReflectUtil.setFieldValue(employee, field, "MATCH-" + employee.getId());
+            employeeMapper.updateById(employee);
+        }
+        TenantContextHolder.setTenantId(1L);
+        employeeMapper.deleteById(deleted.getId());
+        PersonnelEmployeeDO phoneOnly = insertEmployee(12L, "EMP6");
+        phoneOnly.setArea("Goumeri");
+        phoneOnly.setPhoneNo("PREFIX-MATCH-SUFFIX");
+        employeeMapper.updateById(phoneOnly);
+        PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
+        req.setKeyword("MATCH");
+        req.setArea("Goumeri");
+
+        var page = employeeMapper.selectEmployeePage(req, List.of(12L));
+
+        assertEquals(1L, page.getTotal());
+        assertEquals(List.of(target.getId()), page.getList().stream().map(PersonnelEmployeeDO::getId).toList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"LT-001", "lt001", "pierre", "pIeRrE", "%", "_", "!", "\\\\"})
+    void keywordNormalizesNumbersAndMatchesNamesCaseInsensitivelyAndLiterally(String keyword) {
+        var target = insertEmployee(12L, "LT001");
+        target.setEnglishName("Pierre %_!\\\\ Test");
+        employeeMapper.updateById(target);
+        insertEmployee(12L, "OTHER");
+        var req = new PersonnelEmployeePageReqVO();
+        req.setKeyword(keyword);
+
+        var page = employeeMapper.selectEmployeePage(req, List.of(12L));
+
+        assertEquals(List.of(target.getId()), page.getList().stream().map(PersonnelEmployeeDO::getId).toList());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {" ", "\t"})
+    void blankKeywordDoesNotFilterAndPaginationStillOrdersById(String keyword) {
+        insertEmployee(12L, "EMP1");
+        PersonnelEmployeeDO last = insertEmployee(13L, "EMP2");
+        PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
+        req.setKeyword(keyword);
+        req.setArea("");
+        req.setPageSize(1);
+
+        var page = employeeMapper.selectEmployeePage(req, null);
+
+        assertEquals(2L, page.getTotal());
+        assertEquals(List.of(last.getId()), page.getList().stream().map(PersonnelEmployeeDO::getId).toList());
+    }
+
+    @Test
+    void pageQueryCombinesLegacyFiltersWithNewAreaAndKeyword() {
+        PersonnelEmployeeDO target = insertEmployee(12L, "EMP1");
+        target.setChineseName("测试甲");
+        target.setArea("Sokor");
+        target.setPlant("PLANT_1");
+        target.setDutyStatus("STANDBY");
+        target.setSiteManagerUserId(7L);
+        employeeMapper.updateById(target);
+        PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
+        req.setEmployeeNo(" em-p 1 ");
+        req.setNationality("CN");
+        req.setPlant("PLANT_1");
+        req.setArea("Sokor");
+        req.setName("测试");
+        req.setKeyword("EMP");
+        req.setEmploymentStatus("ACTIVE");
+        req.setDutyStatus("STANDBY");
+        req.setSiteManagerUserId(7L);
+
+        assertEquals(1L, employeeMapper.selectEmployeePage(req, List.of(12L)).getTotal());
+        req.setDutyStatus("ON_DUTY");
+        assertEquals(0L, employeeMapper.selectEmployeePage(req, List.of(12L)).getTotal());
+    }
+
+    @Test
+    void summaryQueryBoundsActiveRowsAndKeepsDepartmentTenantAndDeleteFilters() {
+        var first = insertEmployee(12L, "EMP1");
+        insertEmployee(13L, "EMP2");
+        var inactive = insertEmployee(12L, "EMP3");
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(inactive.getId()).setEmploymentStatus("DEMOBILIZED"));
+        var deleted = insertEmployee(12L, "EMP4");
+        employeeMapper.deleteById(deleted.getId());
+        insertEmployee(99L, "EMP5");
+        TenantContextHolder.setTenantId(2L);
+        insertEmployee(12L, "EMP6");
+        TenantContextHolder.setTenantId(1L);
+
+        assertEquals(List.of(first.getId()), employeeMapper.selectActiveByDepartments(List.of(12L, 13L), 1)
+                .stream().map(PersonnelEmployeeDO::getId).toList());
+        assertEquals(2, employeeMapper.selectActiveByDepartments(List.of(12L, 13L), null).size());
     }
 
     private PersonnelEmployeeDO insertEmployee(Long deptId, String employeeNo) {

@@ -80,6 +80,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     @MockitoBean private PermissionCommonApi permissionApi;
     @MockitoBean private DeptApi deptApi;
     @MockitoBean private RoleApi roleApi;
+    @MockitoBean private cn.iocoder.yudao.module.system.api.dict.DictDataApi dictDataApi;
 
     @BeforeEach
     void setUp() {
@@ -88,9 +89,35 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
         when(permissionApi.hasAnyPermissions(eq(7L), any(String.class))).thenReturn(true);
         when(configApi.getConfigValueByKey("personnel.area.plant-mapping"))
-                .thenReturn("{\"A\":\"PLANT_1\",\"D\":\"PLANT_2\"}");
+                .thenReturn("{\"Goumeri\":\"PLANT_1\",\"Sokor\":\"PLANT_1\",\"Faringa\":\"PLANT_1\",\"Koulele\":\"PLANT_2\",\"Dibeilla\":\"PLANT_2\"}");
         when(deptApi.getChildDeptList(anyLong())).thenReturn(List.of());
         when(deptApi.getParentDeptList(anyLong())).thenReturn(List.of());
+        var dictionaries = mock(cn.iocoder.yudao.framework.common.biz.system.dict.DictDataCommonApi.class);
+        when(dictionaries.getDictDataList(anyString())).thenAnswer(call -> {
+            java.util.Map<String, String> labels = switch ((String) call.getArgument(0)) {
+                case "system_user_sex" -> java.util.Map.of("1", "男", "2", "女");
+                case "personnel_nationality" -> java.util.Map.of("Chinese", "中国", "Nigerien", "尼日尔");
+                case "personnel_duty_status" -> java.util.Map.of("ON_DUTY", "当班", "ON_LEAVE", "休假", "STANDBY", "待命");
+                case "personnel_plant" -> java.util.Map.of("PLANT_1", "一厂", "PLANT_2", "二厂", "PLANT_3", "三厂");
+                case "personnel_employment_status" -> java.util.Map.of("ACTIVE", "在职", "DEMOBILIZED", "已撤场");
+                default -> java.util.Map.of();
+            };
+            return labels.entrySet().stream().map(entry -> new cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO()
+                    .setValue(entry.getKey()).setLabel(entry.getValue())).toList();
+        });
+        cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils.init(dictionaries);
+        cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils.clearCache();
+        when(dictDataApi.getDictDataList("personnel_area")).thenReturn(
+                List.of("Goumeri", "Sokor", "Faringa", "Koulele", "Dibeilla", "CustomArea").stream()
+                        .map(value -> new cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO().setValue(value)).toList());
+        doAnswer(call -> {
+            java.util.Collection<String> values = call.getArgument(1);
+            if (!Set.of("PLANT_1", "PLANT_2", "PLANT_3").containsAll(values)) {
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(
+                        cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.DICT_DATA_NOT_EXISTS);
+            }
+            return null;
+        }).when(dictDataApi).validateDictDataList(eq("personnel_plant"), anyCollection());
     }
 
     @AfterEach
@@ -125,6 +152,202 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         verifyNoInteractions(roleApi);
     }
 
+    @ParameterizedTest
+    @CsvSource({"Goumeri,PLANT_1", "Sokor,PLANT_1", "Faringa,PLANT_1", "Koulele,PLANT_2", "Dibeilla,PLANT_2"})
+    void derivesPlantForRealAreas(String area, String plant) {
+        PersonnelEmployeeCreateReqVO req = createRequest(12L);
+        req.setArea(area);
+
+        assertEquals(plant, service.getEmployee(service.createEmployee(req)).getPlant());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"On Vacation,ON_LEAVE", "Vacation,ON_LEAVE", "休假中,ON_LEAVE", "当班,ON_DUTY", "unknown,STANDBY", ",STANDBY"})
+    void allFormWritesStoreCanonicalDutyStatus(String raw, String expected) {
+        var req = createRequest(12L);
+        req.setDutyStatus(raw);
+        req.setSiteManagerUserId(7L);
+        var saved = service.getEmployee(service.createEmployee(req));
+        assertEquals(expected, saved.getDutyStatus());
+        var update = updateRequest(saved);
+        update.setDutyStatus(raw);
+        service.updateEmployee(update);
+        assertEquals(expected, service.getEmployee(saved.getId()).getDutyStatus());
+        var site = new PersonnelEmployeeSiteUpdateReqVO();
+        site.setId(saved.getId());
+        site.setDutyStatus(raw);
+        service.siteUpdateEmployee(site);
+        assertEquals(expected, service.getEmployee(saved.getId()).getDutyStatus());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,ON_DUTY", "false,ON_LEAVE", "true,ON_DUTY", "true,ON_LEAVE"})
+    void formUpdateWithoutDutyKeepsStoredDuty(boolean site, String duty) {
+        var employee = insertEmployee(12L);
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setDutyStatus(duty).setSiteManagerUserId(7L));
+        if (site) {
+            var form = new PersonnelEmployeeSiteUpdateReqVO();
+            form.setId(employee.getId());
+            service.siteUpdateEmployee(form);
+        } else {
+            service.updateEmployee(updateRequest(employee));
+        }
+        assertEquals(duty, service.getEmployee(employee.getId()).getDutyStatus());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"尼日尔,Nigerien", "尼方,Nigerien", "Niger,Nigerien", "NE,Nigerien", "nigerien,Nigerien", "CN,Chinese", "中方,Chinese",
+            "Nigérien,Nigerien", "Nigérienne,Nigerien"})
+    void nationalitySaveFilterAndSummaryUseCanonicalValues(String raw, String expected) {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        var req = createRequest(12L);
+        req.setNationality(raw);
+        req.setDutyStatus("ON_DUTY");
+        var saved = service.getEmployee(service.createEmployee(req));
+        assertEquals(expected, saved.getNationality());
+        var update = updateRequest(saved);
+        update.setNationality(raw);
+        service.updateEmployee(update);
+        assertEquals(expected, service.getEmployee(saved.getId()).getNationality());
+        var page = new PersonnelEmployeePageReqVO();
+        page.setNationality(expected);
+        assertEquals(1L, service.getEmployeePage(page).getTotal());
+        var stats = service.getDeptSummary(12L).getGrandStats();
+        assertEquals(1, "Chinese".equals(expected) ? stats.getDCn() : stats.getDNi());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Nigérien", "Nigérienne"})
+    void summaryBucketsExistingAccentedNationalityAsNigerien(String nationality) {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", nationality, "ON_DUTY");
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", nationality, "ON_LEAVE");
+        var stats = service.getDeptSummary(12L).getGrandStats();
+        assertEquals(1, stats.getDNi());
+        assertEquals(1, stats.getVNi());
+        assertEquals(0, stats.getDIn());
+        assertEquals(0, stats.getVIn());
+    }
+
+    @Test
+    void standbyFilterReturnsExactlySummaryStandbyIncludingLegacyValues() {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        for (String duty : java.util.Arrays.asList(null, "", " ", "unknown", "STANDBY", "当班", " on duty ", "ON_DUTY", "On Vacation", "休假", "ON_LEAVE")) {
+            insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", duty);
+        }
+        var expected = service.getDeptSummary(12L).getRecords().stream()
+                .filter(member -> "STANDBY".equals(member.getDutyStatus())).map(member -> member.getId()).sorted().toList();
+        var req = new PersonnelEmployeePageReqVO();
+        req.setDeptId(12L);
+        req.setDutyStatus("STANDBY");
+        assertEquals(expected, service.getEmployeePage(req).getList().stream().map(PersonnelEmployeeDO::getId).sorted().toList());
+        assertEquals(5, expected.size());
+    }
+
+    @ParameterizedTest
+    @CsvSource({" goumeri ,Goumeri,PLANT_1", " sOKor ,Sokor,PLANT_1", " kOUlele ,Koulele,PLANT_2", " customarea ,CustomArea,"})
+    void areaWritesUseDictionaryValueBeforePlantDerivationAndFiltering(String raw, String area, String plant) {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        var req = createRequest(12L);
+        req.setArea(raw);
+        var saved = service.getEmployee(service.createEmployee(req));
+        assertEquals(area, saved.getArea());
+        assertEquals(plant, saved.getPlant());
+        var page = new PersonnelEmployeePageReqVO();
+        page.setArea(area);
+        assertEquals(1L, service.getEmployeePage(page).getTotal());
+        var record = service.getDeptSummary(12L).getRecords().getFirst();
+        assertEquals(area, record.getArea());
+        assertEquals(plant == null ? "UNASSIGNED" : plant, record.getPlant());
+        var update = updateRequest(saved);
+        update.setArea(" dIBEilla ");
+        service.updateEmployee(update);
+        assertEquals("Dibeilla", service.getEmployee(saved.getId()).getArea());
+        assertEquals("PLANT_2", service.getEmployee(saved.getId()).getPlant());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,Goumeri,PLANT_2,PLANT_1", "true,Goumeri,,PLANT_1", "true,Goumeri,PLANT_2,PLANT_1",
+            "false,Niamey,PLANT_2,PLANT_2", "true,Niamey,PLANT_2,PLANT_2", "true,Niamey,,",
+            "false,,PLANT_2,PLANT_2", "true,,PLANT_2,PLANT_2", "true,,,"})
+    void formPlantMappingOverridesExplicitPlantAndOtherwiseKeepsOnlySuppliedPlant(boolean update, String area, String plant, String expected) {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        Long id;
+        if (update) {
+            var saved = service.getEmployee(service.createEmployee(createRequest(12L)));
+            var form = updateRequest(saved);
+            form.setArea(area);
+            form.setPlant(plant);
+            service.updateEmployee(form);
+            id = saved.getId();
+        } else {
+            var form = createRequest(12L);
+            form.setArea(area);
+            form.setPlant(plant);
+            id = service.createEmployee(form);
+        }
+        assertEquals(expected, service.getEmployee(id).getPlant());
+        assertEquals(expected == null ? "UNASSIGNED" : expected, service.getDeptSummary(12L).getRecords().getFirst().getPlant());
+        if (expected != null) {
+            var filter = new PersonnelEmployeePageReqVO();
+            filter.setPlant(expected);
+            assertEquals(1L, service.getEmployeePage(filter).getTotal());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"BOGUS", "一厂", "未分配厂区"})
+    void formCreateAndUpdateRejectUnknownPlantCode(String badPlant) {
+        var create = createRequest(12L);
+        create.setArea("Niamey");
+        create.setPlant(badPlant);
+        assertCode(1_055_100_016, () -> service.createEmployee(create));
+
+        var saved = service.getEmployee(service.createEmployee(createRequest(12L)));
+        var update = updateRequest(saved);
+        update.setArea("Niamey");
+        update.setPlant(badPlant);
+        assertCode(1_055_100_016, () -> service.updateEmployee(update));
+        assertEquals("PLANT_1", service.getEmployee(saved.getId()).getPlant());
+
+        doThrow(cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(
+                cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.DICT_DATA_NOT_ENABLE, "二厂"))
+                .when(dictDataApi).validateDictDataList("personnel_plant", List.of("PLANT_2"));
+        update.setPlant("PLANT_2");
+        assertCode(1_055_100_016, () -> service.updateEmployee(update));
+    }
+
+    @Test
+    void siteUpdateDerivesPlantFromStoredArea() {
+        var employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_2", "Chinese", "ON_DUTY");
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSiteManagerUserId(7L));
+        var form = new PersonnelEmployeeSiteUpdateReqVO();
+        form.setId(employee.getId());
+        service.siteUpdateEmployee(form);
+        assertEquals("PLANT_1", service.getEmployee(employee.getId()).getPlant());
+    }
+
+    @Test
+    void summaryUsesMappedPlantBeforeStoredPlant() {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_2", "Chinese", "ON_DUTY");
+        assertEquals("PLANT_1", service.getDeptSummary(12L).getRecords().getFirst().getPlant());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"175", "XL", "175 / XL (custom)"})
+    void uniformSizeRemainsFreeTextOnCreateAndUpdate(String size) {
+        PersonnelEmployeeCreateReqVO req = createRequest(12L);
+        req.setUniformSize(size);
+        PersonnelEmployeeDO saved = service.getEmployee(service.createEmployee(req));
+        assertEquals(size, saved.getUniformSize());
+
+        PersonnelEmployeeUpdateReqVO update = updateRequest(saved);
+        update.setUniformSize(size + " adjusted");
+        service.updateEmployee(update);
+        assertEquals(size + " adjusted", service.getEmployee(saved.getId()).getUniformSize());
+    }
+
     @Test
     void snowflakeNormalizationAndPlantDerivation() {
         PersonnelEmployeeCreateReqVO req = createRequest(12L);
@@ -141,16 +364,16 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals("ACTIVE", saved.getEmploymentStatus());
         assertEquals(0, saved.getSex());
         PersonnelEmployeeUpdateReqVO update = updateRequest(saved);
-        update.setArea("D");
+        update.setArea("Koulele");
         service.updateEmployee(update);
         assertEquals("PLANT_2", service.getEmployee(id).getPlant());
         update.setArea("UNKNOWN");
-        update.setPlant("MANUAL");
+        update.setPlant("PLANT_3");
         service.updateEmployee(update);
-        assertEquals("MANUAL", service.getEmployee(id).getPlant());
+        assertEquals("PLANT_3", service.getEmployee(id).getPlant());
         update.setArea("UNMAPPED");
         service.updateEmployee(update);
-        assertNull(service.getEmployee(id).getPlant());
+        assertEquals("PLANT_3", service.getEmployee(id).getPlant());
     }
 
     @ParameterizedTest
@@ -315,7 +538,8 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         service.siteUpdateEmployee(req);
 
         PersonnelEmployeeDO saved = service.getEmployee(employee.getId());
-        for (String field : List.of("dutyStatus", "workLocation", "livingCamp", "phoneNo", "remarks",
+        assertEquals(blank == null ? "ON_DUTY" : "STANDBY", saved.getDutyStatus());
+        for (String field : List.of("workLocation", "livingCamp", "phoneNo", "remarks",
                 "shiftArrivalDate", "vacationDate")) {
             assertNull(cn.hutool.core.util.ReflectUtil.getFieldValue(saved, field), field);
         }
@@ -634,6 +858,61 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertNotNull(profileMapper.selectById(profile.getId()));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"employeeNo", "chineseName", "englishName"})
+    void areaAndKeywordKeepSubtreeAndDataPermissionFilters(String field) {
+        PersonnelEmployeeDO root = insertEmployee(12L);
+        PersonnelEmployeeDO child = insertEmployee(13L);
+        PersonnelEmployeeDO outside = insertEmployee(99L);
+        for (PersonnelEmployeeDO employee : List.of(root, child, outside)) {
+            employee.setArea("Goumeri");
+            cn.hutool.core.util.ReflectUtil.setFieldValue(employee, field, "MATCH-" + employee.getId());
+            employeeMapper.updateById(employee);
+        }
+        when(deptApi.getChildDeptList(12L)).thenReturn(List.of(new DeptRespDTO().setId(13L)));
+        PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
+        req.setDeptId(12L);
+        req.setArea("Goumeri");
+        req.setKeyword("MATCH");
+        scope(Set.of(12L), false);
+
+        var page = service.getEmployeePage(req);
+
+        assertEquals(1L, page.getTotal());
+        assertEquals(List.of(root.getId()), page.getList().stream().map(PersonnelEmployeeDO::getId).toList());
+        scope(Set.of(), false);
+        assertEquals(0L, service.getEmployeePage(req).getTotal());
+    }
+
+    @Test
+    void areaAndKeywordPreserveSelfAndSiteManagerReadScope() {
+        PersonnelEmployeeDO self = insertEmployee(12L);
+        PersonnelEmployeeDO managed = insertEmployee(13L);
+        PersonnelEmployeeDO hidden = insertEmployee(99L);
+        self.setUserId(7L);
+        managed.setSiteManagerUserId(7L);
+        for (PersonnelEmployeeDO employee : List.of(self, managed, hidden)) {
+            employee.setArea("Sokor");
+            employee.setEnglishName("MATCH Person");
+            employeeMapper.updateById(employee);
+        }
+        PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
+        req.setArea("Sokor");
+        req.setKeyword("MATCH");
+        scope(Set.of(), true);
+
+        var page = service.getEmployeePage(req);
+
+        assertEquals(2L, page.getTotal());
+        assertEquals(Set.of(self.getId(), managed.getId()), page.getList().stream()
+                .map(PersonnelEmployeeDO::getId).collect(java.util.stream.Collectors.toSet()));
+        scope(Set.of(), false);
+        assertEquals(0L, service.getEmployeePage(req).getTotal());
+        scope(Set.of(100L), false);
+        assertEquals(List.of(managed.getId()), service.getEmployeePage(req).getList().stream()
+                .map(PersonnelEmployeeDO::getId).toList());
+    }
+
     @Test
     void subtreeFilteringAndPathsUseCurrentDepartmentTreeAndReadScopeStillApplies() {
         PersonnelEmployeeDO root = insertEmployee(12L);
@@ -645,10 +924,18 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         assertEquals(2L, service.getEmployeePage(req).getTotal());
         scope(Set.of(12L), false);
         assertEquals(List.of(root.getId()), service.getEmployeePage(req).getList().stream().map(PersonnelEmployeeDO::getId).toList());
-        when(deptApi.getParentDeptList(12L)).thenReturn(List.of(new DeptRespDTO().setName("Production"),
-                new DeptRespDTO().setName("Company")));
-        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setName("Team"));
-        assertEquals("Company / Production / Team", service.getDeptPath(12L));
+        when(deptApi.getParentDeptList(12L)).thenReturn(List.of(
+                new DeptRespDTO().setId(11L).setParentId(10L).setName("Production"),
+                new DeptRespDTO().setId(10L).setParentId(0L).setName("Company")));
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setParentId(11L).setName("Team"));
+        assertEquals("Production / Team", service.getDeptPath(12L));
+        when(deptApi.getParentDeptList(11L)).thenReturn(List.of(
+                new DeptRespDTO().setId(10L).setParentId(0L).setName("Company")));
+        when(deptApi.getDept(11L)).thenReturn(new DeptRespDTO().setId(11L).setParentId(10L).setName("Production"));
+        assertEquals("Production", service.getDeptPath(11L));
+        when(deptApi.getParentDeptList(10L)).thenReturn(List.of());
+        when(deptApi.getDept(10L)).thenReturn(new DeptRespDTO().setId(10L).setParentId(0L).setName("Company"));
+        assertEquals("Company", service.getDeptPath(10L));
     }
 
     @ParameterizedTest
@@ -824,11 +1111,13 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
             assertEquals("110105************", json.get("chinaIdNo").asString());
             assertEquals("AB****56", json.get("passportNo").asString());
             assertEquals("CD****56", json.get("localIdNo").asString());
-            assertEquals("13*******00", json.get("phoneNo").asString());
+            assertEquals("13800000000", json.get("phoneNo").asString());
         }
         var sensitive = mapper.readTree(mapper.writeValueAsString(BeanUtils.toBean(employee, PersonnelEmployeeSensitiveRespVO.class)));
         assertEquals("11010519491231002X", sensitive.get("chinaIdNo").asString());
         assertEquals("AB123456", sensitive.get("passportNo").asString());
+        assertEquals("CD123456", sensitive.get("localIdNo").asString());
+        assertEquals("13800000000", sensitive.get("phoneNo").asString());
         assertTrue(sensitive.get("id").isString());
     }
 
@@ -879,14 +1168,14 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void siteManagerRoundTripsMaskedPhoneWithoutChangingStoredValue() {
+    void siteManagerRoundTripsPlaintextPhoneWithoutSensitivePermission() {
         PersonnelEmployeeDO employee = insertEmployee(12L);
         employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSiteManagerUserId(7L)
                 .setPhoneNo("13800000000").setDutyStatus("ON_DUTY"));
         scope(Set.of(), true);
         when(permissionApi.hasAnyPermissions(7L, "personnel:employee:query-sensitive")).thenReturn(false);
         var detail = maskedDetail(employee.getId());
-        assertEquals("13*******00", detail.get("phoneNo").asString());
+        assertEquals("13800000000", detail.get("phoneNo").asString());
         PersonnelEmployeeSiteUpdateReqVO form = formFromDetail(detail, PersonnelEmployeeSiteUpdateReqVO.class);
         form.setDutyStatus("OFF_DUTY");
 
@@ -894,7 +1183,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
 
         PersonnelEmployeeDO saved = employeeMapper.selectById(employee.getId());
         assertEquals("13800000000", saved.getPhoneNo());
-        assertEquals("OFF_DUTY", saved.getDutyStatus());
+        assertEquals("STANDBY", saved.getDutyStatus());
     }
 
     @Test
@@ -906,7 +1195,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
                     .setPassportNo(passport).setPhoneNo("13800000000"));
             var detail = maskedDetail(employee.getId());
             assertEquals("AB****56", detail.get("passportNo").asString());
-            assertEquals("13*******00", detail.get("phoneNo").asString());
+            assertEquals("13800000000", detail.get("phoneNo").asString());
             PersonnelEmployeeUpdateReqVO form = formFromDetail(detail, PersonnelEmployeeUpdateReqVO.class);
             form.setCompany("SINOPEC");
 
@@ -949,12 +1238,347 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
                 .build().treeToValue(detail, type);
     }
 
+    @Test
+    void departmentSummaryBucketsDirectAndNestedTeamsInOneTree() {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        when(deptApi.getChildDeptList(12L)).thenReturn(List.of(
+                new DeptRespDTO().setId(14L).setParentId(13L).setName("Subteam"),
+                new DeptRespDTO().setId(13L).setParentId(12L).setName("Team")));
+        insertSummaryEmployee(12L, "Goumeri", null, "中方", "在岗");
+        insertSummaryEmployee(13L, "Koulele", "PLANT_2", "尼方", "休假");
+        insertSummaryEmployee(14L, "Goumeri", "PLANT_1", "Indian", "ON_DUTY");
+        insertSummaryEmployee(14L, "  ", "PLANT_1", "Chinese", "STANDBY");
+        insertSummaryEmployee(99L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        PersonnelEmployeeDO inactive = insertSummaryEmployee(13L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(inactive.getId()).setEmploymentStatus("DEMOBILIZED"));
+
+        var summary = service.getDeptSummary(12L);
+
+        assertEquals(4, summary.getRecords().size());
+        assertEquals(2, summary.getGrandStats().getDTot());
+        assertEquals(1, summary.getGrandStats().getDCn());
+        assertEquals(1, summary.getGrandStats().getDIn());
+        assertEquals(1, summary.getGrandStats().getVNi());
+        assertEquals(3, summary.getGrandStats().getAll());
+        assertEquals(67, summary.getGrandStats().getPct());
+        assertEquals(1, summary.getGrandStats().getStandby());
+        assertTrue(summary.getOffsite().isEmpty());
+        assertEquals(List.of("直属人员", "Team"), summary.getTeamCompare().stream().map(v -> v.getTeamName()).toList());
+        var team = summary.getTeamCompare().get(1);
+        assertEquals(1, team.getPlant1().getDIn());
+        assertEquals(1, team.getPlant1().getStandby());
+        assertEquals(1, team.getPlant2().getVNi());
+        var nested = summary.getRecords().get(2);
+        assertEquals("Production / Team / Subteam", nested.getDeptPath());
+        assertEquals(13L, nested.getTeamId());
+        var fallback = summary.getPlants().getFirst().getAreas().get(1);
+        assertEquals("未分配片区", fallback.getArea());
+        assertEquals(1, fallback.getTeams().getFirst().getMembers().size());
+        verify(deptApi).getChildDeptList(12L);
+        verify(deptApi, never()).getDept(13L);
+        verify(deptApi, never()).getDept(14L);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PLANT_1,一厂", "PLANT_2,二厂", "PLANT_3,三厂", "PLANT_4,PLANT_4", "UNASSIGNED,未分配厂区"})
+    void departmentSummaryUsesPlantDictionaryLabels(String plantId, String label) {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        insertSummaryEmployee(12L, null, plantId, "Chinese", "ON_DUTY");
+
+        var summary = service.getDeptSummary(12L);
+        var plant = summary.getPlants().getFirst();
+
+        assertEquals(plantId, plant.getPlantId());
+        assertEquals(label, plant.getPlantLabel());
+        assertEquals(label, plant.getAreas().getFirst().getPlantLabel());
+        assertEquals(1, plant.getStats().getAll());
+        assertEquals(plantId, summary.getRecords().getFirst().getPlant());
+        var compare = summary.getTeamCompare().getFirst();
+        assertEquals(1, compare.getTotal().getAll());
+        assertEquals("PLANT_1".equals(plantId) ? 1 : 0, compare.getPlant1().getAll());
+        assertEquals("PLANT_2".equals(plantId) ? 1 : 0, compare.getPlant2().getAll());
+    }
+
+    @Test
+    void departmentSummaryPreservesUnassignedMembersAndTreatsUnknownDutyAsStandby() {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        insertSummaryEmployee(12L, null, null, "Chinese", null);
+
+        var summary = service.getDeptSummary(12L);
+
+        assertEquals("UNASSIGNED", summary.getPlants().getFirst().getPlantId());
+        assertEquals("未分配片区", summary.getPlants().getFirst().getAreas().getFirst().getArea());
+        assertEquals(1, summary.getGrandStats().getStandby());
+        assertEquals(0, summary.getGrandStats().getAll());
+        assertEquals(0, summary.getGrandStats().getPct());
+    }
+
+    @Test
+    void departmentSummaryDeniesSelfAndManagerScopeWithoutDepartmentCoverage() {
+        scope(Set.of(99L), true);
+        PersonnelEmployeeDO managed = insertEmployee(12L);
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(managed.getId()).setSiteManagerUserId(7L));
+
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.getDeptSummary(12L));
+        verifyNoInteractions(deptApi);
+    }
+
+    @Test
+    void departmentSummaryRetainsEmployeeDataScopeAndTenantFiltering() {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        when(deptApi.getChildDeptList(12L)).thenReturn(List.of(
+                new DeptRespDTO().setId(13L).setParentId(12L).setName("Team")));
+        PersonnelEmployeeDO visible = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        insertSummaryEmployee(13L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        TenantContextHolder.setTenantId(2L);
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        TenantContextHolder.setTenantId(1L);
+        scope(Set.of(12L), false);
+
+        assertEquals(List.of(visible.getId()), service.getDeptSummary(12L).getRecords().stream().map(v -> v.getId()).toList());
+    }
+
+    @Test
+    void departmentSummarySerializesFrontendStatsAndMasksIdentityButKeepsPhone() {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        PersonnelEmployeeDO employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId())
+                .setChinaIdNo("110101199001011234").setLocalIdNo("NE12345678")
+                .setPassportNo("E12345678").setPhoneNo("+227 90123456"));
+        ObjectMapper mapper = JsonMapper.builder().addModule(new YudaoJacksonAutoConfiguration().timestampSupportModuleBean()).build();
+
+        String json = mapper.writeValueAsString(service.getDeptSummary(12L));
+        var tree = mapper.readTree(json);
+
+        assertEquals(1, tree.get("grandStats").get("dTot").asInt());
+        assertEquals(Set.of("dTot", "dCn", "dNi", "dIn", "vTot", "vCn", "vNi", "vIn", "all", "pct", "standby"),
+                tree.get("grandStats").propertyNames());
+        assertFalse(json.contains("110101199001011234"));
+        assertFalse(json.contains("NE12345678"));
+        assertFalse(json.contains("E12345678"));
+        assertEquals("+227 90123456", tree.get("records").get(0).get("phoneNo").asText());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rosterExportsUsePageFiltersIgnorePaginationAndKeepPhonePlaintext(boolean sensitive) throws Exception {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        for (int index = 0; index < 2; index++) {
+            PersonnelEmployeeDO employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+            employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setEmployeeNo("MATCH" + index)
+                    .setChinaIdNo("11010119900101123" + index).setLocalIdNo("LOCAL" + index).setPassportNo("E1234567" + index)
+                    .setPhoneNo("+227 90123456").setUniformSize("175 / XL"));
+        }
+        insertSummaryEmployee(12L, "Koulele", "PLANT_2", "Chinese", "ON_DUTY");
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        PersonnelEmployeePageReqVO request = new PersonnelEmployeePageReqVO();
+        request.setDeptId(12L);
+        request.setArea("Goumeri");
+        request.setKeyword("MATCH");
+        request.setPageNo(99);
+        request.setPageSize(1);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+
+        if (sensitive) service.exportSensitiveEmployees(request, response);
+        else service.exportEmployees(request, response);
+
+        try (var workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
+            var sheet = workbook.getSheetAt(0);
+            assertEquals(sensitive ? 32 : 29, sheet.getRow(0).getLastCellNum());
+            assertEquals(2, sheet.getLastRowNum());
+            var headers = new java.util.HashMap<String, Integer>();
+            sheet.getRow(0).forEach(cell -> headers.put(cell.getStringCellValue(), cell.getColumnIndex()));
+            assertEquals(sensitive, headers.containsKey("中国身份证号"));
+            assertEquals(sensitive, headers.containsKey("当地身份证号"));
+            assertEquals(sensitive, headers.containsKey("护照号"));
+            assertEquals("+227 90123456", sheet.getRow(1).getCell(headers.get("联系电话")).getStringCellValue());
+            assertEquals("175 / XL", sheet.getRow(1).getCell(headers.get("工服尺码")).getStringCellValue());
+            assertEquals("Production", sheet.getRow(1).getCell(headers.get("所属部门 / 路")).getStringCellValue());
+            assertAll(
+                    () -> assertEquals("未知", sheet.getRow(1).getCell(headers.get("性别")).getStringCellValue()),
+                    () -> assertEquals("当班", sheet.getRow(1).getCell(headers.get("排班状态")).getStringCellValue()),
+                    () -> assertEquals("一厂", sheet.getRow(1).getCell(headers.get("所属厂区")).getStringCellValue()),
+                    () -> assertEquals("在职", sheet.getRow(1).getCell(headers.get("在职状态")).getStringCellValue()));
+            if (sensitive) {
+                assertEquals("110101199001011231", sheet.getRow(1).getCell(headers.get("中国身份证号")).getStringCellValue());
+                assertEquals("LOCAL1", sheet.getRow(1).getCell(headers.get("当地身份证号")).getStringCellValue());
+                assertEquals("E12345671", sheet.getRow(1).getCell(headers.get("护照号")).getStringCellValue());
+            } else {
+                for (var row : sheet) {
+                    for (var cell : row) {
+                        String value = new org.apache.poi.ss.usermodel.DataFormatter().formatCellValue(cell);
+                        assertFalse(value.contains("11010119900101123"));
+                        assertFalse(value.contains("LOCAL"));
+                        assertFalse(value.contains("E1234567"));
+                    }
+                }
+            }
+        }
+        assertEquals(99, request.getPageNo());
+        assertEquals(1, request.getPageSize());
+        assertTrue(response.getHeader("Content-Disposition").contains("attachment"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rosterExportsRetainDataAndTenantScope(boolean sensitive) throws Exception {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        insertSummaryEmployee(99L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        TenantContextHolder.setTenantId(2L);
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        TenantContextHolder.setTenantId(1L);
+        scope(Set.of(12L), false);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+
+        if (sensitive) service.exportSensitiveEmployees(new PersonnelEmployeePageReqVO(), response);
+        else service.exportEmployees(new PersonnelEmployeePageReqVO(), response);
+
+        try (var workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
+            assertEquals(1, workbook.getSheetAt(0).getLastRowNum());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"roster,0,Nigerien,未知,尼日尔", "sensitive,0,Nigerien,未知,尼日尔", "summary,0,Nigerien,未知,尼日尔",
+            "roster,1,Chinese,男,中国", "sensitive,2,Chinese,女,中国", "summary,1,Chinese,男,中国",
+            "roster,2,French,女,French", "sensitive,1,French,男,French", "summary,2,French,女,French"})
+    void exportsUseSeededSexAndNationalityLabels(String endpoint, int sex, String nationality, String sexLabel, String nationalityLabel) throws Exception {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        var employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", nationality, "ON_DUTY");
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSex(sex));
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        switch (endpoint) {
+            case "summary" -> service.exportDeptSummary(12L, response);
+            case "sensitive" -> service.exportSensitiveEmployees(new PersonnelEmployeePageReqVO(), response);
+            default -> service.exportEmployees(new PersonnelEmployeePageReqVO(), response);
+        }
+        try (var workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
+            var sheet = workbook.getSheetAt("summary".equals(endpoint) ? 1 : 0);
+            var headers = new java.util.HashMap<String, Integer>();
+            sheet.getRow(0).forEach(cell -> headers.put(cell.getStringCellValue(), cell.getColumnIndex()));
+            assertAll(
+                    () -> assertEquals(sexLabel, sheet.getRow(1).getCell(headers.get("性别")).getStringCellValue()),
+                    () -> assertEquals(nationalityLabel, sheet.getRow(1).getCell(headers.get("国籍")).getStringCellValue()));
+        }
+    }
+
+    @Test
+    void summaryWorkbookUsesUnassignedPlantLabelInTeamSheet() throws Exception {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        insertSummaryEmployee(12L, null, null, "Chinese", "ON_DUTY");
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+
+        service.exportDeptSummary(12L, response);
+
+        try (var workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
+            assertEquals("未分配厂区", workbook.getSheetAt(0).getRow(2).getCell(0).getStringCellValue());
+            assertEquals("未分配厂区", workbook.getSheetAt(1).getRow(1).getCell(6).getStringCellValue());
+        }
+    }
+
+    @Test
+    void summaryWorkbookKeepsSummaryFirstAndGroupsTeamMembersAcrossPlants() throws Exception {
+        when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
+        when(deptApi.getChildDeptList(12L)).thenReturn(List.of(
+                new DeptRespDTO().setId(13L).setParentId(12L).setName("Team[]:*?/\\"),
+                new DeptRespDTO().setId(14L).setParentId(13L).setName("Nested"),
+                new DeptRespDTO().setId(15L).setParentId(12L).setName("Team")));
+        insertSummaryEmployee(12L, null, "PLANT_1", "Chinese", "STANDBY");
+        for (long deptId : List.of(13L, 14L, 15L)) {
+            var employee = insertSummaryEmployee(deptId, deptId == 14L ? "Koulele" : "Goumeri",
+                    deptId == 14L ? "PLANT_2" : "PLANT_1", "Nigerien", "ON_DUTY");
+            employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setChinaIdNo("CN" + deptId)
+                    .setLocalIdNo("NE" + deptId).setPassportNo("PASSPORT" + deptId).setPhoneNo("+227 90123456"));
+        }
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+
+        service.exportDeptSummary(12L, response);
+
+        try (var workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
+            assertEquals(4, workbook.getNumberOfSheets());
+            assertEquals("合并总表", workbook.getSheetName(0));
+            var summarySheet = workbook.getSheetAt(0);
+            assertEquals(13, summarySheet.getRow(0).getLastCellNum());
+            assertTrue(summarySheet.getNumMergedRegions() > 0);
+            var grand = summarySheet.getRow(4);
+            assertEquals("现场总数", grand.getCell(1).getStringCellValue());
+            assertEquals(3.0, grand.getCell(2).getNumericCellValue());
+            assertEquals(1.0, grand.getCell(12).getNumericCellValue());
+            var team = workbook.getSheet("Team");
+            assertNotNull(team);
+            assertEquals(2, team.getLastRowNum());
+            assertNotNull(workbook.getSheet("Team (2)"));
+            for (int index = 1; index < workbook.getNumberOfSheets(); index++) {
+                var sheet = workbook.getSheetAt(index);
+                assertEquals(13, sheet.getRow(0).getLastCellNum());
+                for (var row : sheet) {
+                    for (var cell : row) {
+                        String value = new org.apache.poi.ss.usermodel.DataFormatter().formatCellValue(cell);
+                        assertFalse(value.contains("PASSPORT"));
+                        assertFalse(value.matches("(CN|NE)1[345]"));
+                        assertFalse(value.contains("身份证号"));
+                        assertFalse(value.contains("护照号"));
+                    }
+                }
+            }
+            assertEquals("+227 90123456", team.getRow(1).getCell(10).getStringCellValue());
+            assertAll(
+                    () -> assertEquals("未知", team.getRow(1).getCell(3).getStringCellValue()),
+                    () -> assertEquals("一厂", team.getRow(1).getCell(6).getStringCellValue()),
+                    () -> assertEquals("当班", team.getRow(1).getCell(9).getStringCellValue()));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"roster", "sensitive", "summary"})
+    void everyExportRejectsNonAdminUserTypeEvenWithMatchingPermission(String endpoint) {
+        SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(7L).setUserType(UserTypeEnum.MEMBER.getValue()),
+                new org.springframework.mock.web.MockHttpServletRequest());
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> {
+            switch (endpoint) {
+                case "roster" -> service.exportEmployees(new PersonnelEmployeePageReqVO(), response);
+                case "sensitive" -> service.exportSensitiveEmployees(new PersonnelEmployeePageReqVO(), response);
+                default -> service.exportDeptSummary(12L, response);
+            }
+        });
+        assertEquals(0, response.getContentAsByteArray().length);
+    }
+
+    @Test
+    void summaryExportRejectsUncoveredDepartmentBeforeWriting() {
+        scope(Set.of(99L), true);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.exportDeptSummary(12L, response));
+        assertEquals(0, response.getContentAsByteArray().length);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false"})
+    void sensitiveExportRejectsEitherMissingPermission(boolean export, boolean query) {
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:export-sensitive")).thenReturn(export);
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:query-sensitive")).thenReturn(query);
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.exportSensitiveEmployees(new PersonnelEmployeePageReqVO(), response));
+        assertEquals(0, response.getContentAsByteArray().length);
+    }
+
+    private PersonnelEmployeeDO insertSummaryEmployee(Long deptId, String area, String plant, String nationality, String duty) {
+        PersonnelEmployeeDO employee = new PersonnelEmployeeDO().setDeptId(deptId).setEnglishName("Synthetic Employee")
+                .setArea(area).setPlant(plant).setNationality(nationality).setDutyStatus(duty);
+        employeeMapper.insert(employee);
+        return employee;
+    }
+
     private PersonnelEmployeeCreateReqVO createRequest(Long deptId) {
         PersonnelEmployeeCreateReqVO req = new PersonnelEmployeeCreateReqVO();
         req.setDeptId(deptId);
         req.setEnglishName("Test Employee");
         req.setNationality("Chinese");
-        req.setArea("A");
+        req.setArea("Goumeri");
         return req;
     }
 
