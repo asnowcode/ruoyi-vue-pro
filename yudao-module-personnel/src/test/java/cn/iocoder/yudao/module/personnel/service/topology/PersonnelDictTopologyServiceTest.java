@@ -79,15 +79,15 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
                 "[{\"areaCode\":null,\"plantCode\":\"PLANT_1\",\"workLocations\":[\"A\"]}]",
                 "[{\"areaCode\":\"Unknown\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\"A\"]}]",
                 "[{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\"A\"]},{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\"B\"]}]",
-                "[{\"areaCode\":\"Niamey\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\"Office\"]}]",
                 "[{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":null}]",
                 "[{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":[]}]",
                 "[{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\" \"]}]",
                 "[{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\"A\",\"A\"]}]",
                 "[{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\"A\"]}]");
-        for (int i = 0; i < 13; i++) {
+        for (int i = 0; i < 12; i++) {
             assertThrows(IllegalStateException.class, service::getAreas, "area case " + i);
         }
+        // Niamey → PLANT_1 is now valid: the config, not code, owns the plant mapping (R).
         when(deptApi.getChildDeptList(50102L)).thenReturn(null);
         when(configApi.getConfigValueByKey(POSITIONS_KEY)).thenReturn(
                 "[{\"positionName\":\"Operator\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108]}]");

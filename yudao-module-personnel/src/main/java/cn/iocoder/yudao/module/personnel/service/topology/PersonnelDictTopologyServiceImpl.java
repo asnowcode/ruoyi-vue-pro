@@ -11,8 +11,6 @@ import org.springframework.stereotype.Service;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -25,8 +23,6 @@ public class PersonnelDictTopologyServiceImpl implements PersonnelDictTopologySe
     public static final String AREAS_KEY = "personnel.topology.area-locations-json";
     public static final String VACATION_KEY = "personnel.vacation.rules-json";
     public static final String POSITIONS_KEY = "personnel.topology.position-sections-json";
-    private static final Map<String, String> PLANTS = Map.of("Goumeri", "PLANT_1", "Sokor", "PLANT_1",
-            "Jaouro", "PLANT_1", "Dibeilla", "PLANT_2", "Koulele", "PLANT_2");
 
     @Resource
     private ConfigApi configApi;
@@ -35,11 +31,13 @@ public class PersonnelDictTopologyServiceImpl implements PersonnelDictTopologySe
 
     @Override
     public List<AreaTopology> getAreas() {
+        // infra_config 50101 is the single source of the area→plant mapping (design G2):
+        // plantCode is whatever the admin configured (null for Niamey), not a code-side map.
         List<AreaTopology> areas = parseList(AREAS_KEY, AreaTopology.class);
         Set<String> names = new HashSet<>();
         for (AreaTopology area : areas) {
             require(area != null && area.areaCode() != null && PersonnelScopeResolver.AREAS.contains(area.areaCode())
-                    && names.add(area.areaCode()) && Objects.equals(PLANTS.get(area.areaCode()), area.plantCode())
+                    && names.add(area.areaCode())
                     && area.workLocations() != null && !area.workLocations().isEmpty()
                     && area.workLocations().stream().allMatch(StrUtil::isNotBlank)
                     && new HashSet<>(area.workLocations()).size() == area.workLocations().size(), AREAS_KEY);
