@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.personnel.dal.mysql.employee;
 import cn.iocoder.yudao.module.personnel.PersonnelV2TestSupport;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelEmployeePageReqVO;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.archive.PersonnelDailyArchiveDO;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import org.junit.jupiter.api.Test;
 import java.util.List;
@@ -29,18 +30,19 @@ class PersonnelEmployeeMapperTest extends PersonnelV2TestSupport {
         second.setDutyStatus("ON_DUTY_NIGHT"); second.setNationality("Nigerien");
         second.setShiftArrivalDate(TODAY.minusDays(28)); employeeMapper.updateById(second);
         var req = new PersonnelEmployeePageReqVO(); req.setPageSize(1); req.setDutyStatus("ON_DUTY_NIGHT");
-        var page = employeeMapper.selectEmployeePage(req, List.of(50103L), null, null, TODAY.minusMonths(2).plusDays(7), TODAY.minusDays(28));
+        var page = employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, List.of(50103L), null, null,
+                TODAY.minusMonths(2).plusDays(7), TODAY.minusDays(28)).orderByAsc(PersonnelEmployeeDO::getId));
         assertEquals(1, page.getTotal()); assertEquals(second.getId(), page.getList().getFirst().getId());
         req.setDutyStatus("ON_HOLD");
-        assertEquals(0, employeeMapper.selectEmployeePage(req, null, null, null, null, null).getTotal());
+        assertEquals(0, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
         req.setDutyStatus(null); req.setKeyword("E%");
-        assertEquals(0, employeeMapper.selectEmployeePage(req, null, null, null, null, null).getTotal());
+        assertEquals(0, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
         req.setKeyword("zhang");
-        assertEquals(2, employeeMapper.selectEmployeePage(req, null, null, null, null, null).getTotal());
+        assertEquals(2, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
         req.setKeyword(null); req.setPersonnelType("PURE_CONTRACTOR");
-        assertEquals(0, employeeMapper.selectEmployeePage(req, null, null, null, null, null).getTotal());
+        assertEquals(0, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
         req.setPersonnelType(null); req.setCompany("CPTDC"); req.setWorkLocation("CPF");
-        assertEquals(2, employeeMapper.selectEmployeePage(req, null, null, null, null, null).getTotal());
+        assertEquals(2, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
     }
 
     @Test
@@ -59,10 +61,8 @@ class PersonnelEmployeeMapperTest extends PersonnelV2TestSupport {
         archive.setDutyStatus("ON_DUTY_DAY"); archive.setEmploymentStatus("ACTIVE"); archive.setCapturedAt(clock.now()); archive.setIsLate(false);
         archiveMapper.insertBatch(List.of(archive));
         assertEquals(1, archiveMapper.countByArchiveDate(TODAY));
-        assertEquals(List.of(employee.getId()), archiveMapper.selectExistingEmployeeIdsByDate(TODAY));
         TenantContextHolder.setTenantId(2L);
         assertEquals(0, archiveMapper.countByArchiveDate(TODAY));
-        assertTrue(archiveMapper.selectExistingEmployeeIdsByDate(TODAY).isEmpty());
     }
     @Test
     void transferPagingUsesSourceTargetAreaAndReadOnlyTimelines() {

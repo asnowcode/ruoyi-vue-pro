@@ -109,10 +109,6 @@ public class RosterGeneralExcelAdapter {
         throw new IllegalArgumentException("血型无效");
     }
 
-    public static boolean hasHeader(Map<String, String> row, String... headers) {
-        return hasNormalizedHeader(normalizeRow(row), headers);
-    }
-
     public static String value(Map<String, String> row, String... headers) {
         return get(normalizeRow(row), headers);
     }

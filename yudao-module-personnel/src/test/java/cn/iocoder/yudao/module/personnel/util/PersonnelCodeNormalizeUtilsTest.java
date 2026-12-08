@@ -6,7 +6,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.time.LocalDate;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -38,8 +37,6 @@ class PersonnelCodeNormalizeUtilsTest {
         assertNull(PersonnelCodeNormalizeUtils.normalizeNaturalKey(value));
         assertNull(PersonnelCodeNormalizeUtils.normalizeNationality(value));
         assertEquals("ON_HOLD", PersonnelCodeNormalizeUtils.normalizeDutyStatus(value));
-        assertEquals("International", PersonnelCodeNormalizeUtils.normalizeNationalityBucket(value));
-        assertNull(PersonnelCodeNormalizeUtils.birthDateFromChinaId(value));
     }
 
     @ParameterizedTest
@@ -61,9 +58,8 @@ class PersonnelCodeNormalizeUtilsTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"Nigérien", "Nigérienne", "NÍGÉRIEN", "Nigérien", "Nígérïènne"})
-    void accentedNigerienAliasesNormalizeAndBucketAsNigerien(String raw) {
+    void accentedNigerienAliasesNormalize(String raw) {
         assertEquals("Nigerien", PersonnelCodeNormalizeUtils.normalizeNationality(raw));
-        assertEquals("Nigerien", PersonnelCodeNormalizeUtils.normalizeNationalityBucket(raw));
     }
 
     @ParameterizedTest
@@ -76,14 +72,6 @@ class PersonnelCodeNormalizeUtilsTest {
             "休假 (On Leave),ON_LEAVE", "待命 (On Hold),ON_HOLD"})
     void normalizesFourDutyStates(String raw, String expected) {
         assertEquals(expected, PersonnelCodeNormalizeUtils.normalizeDutyStatus(raw));
-    }
-
-    @ParameterizedTest
-    @CsvSource({"中国,Chinese", "中方,Chinese", "China,Chinese", "CN,Chinese", " chinese ,Chinese",
-            "尼日尔,Nigerien", "尼方,Nigerien", "Niger,Nigerien", "NE,Nigerien", " nigerien ,Nigerien",
-            "印度,International", "French,International", "International,International", "Unknown,International"})
-    void nationalityBucketsMatchFrontendAliases(String raw, String expected) {
-        assertEquals(expected, PersonnelCodeNormalizeUtils.normalizeNationalityBucket(raw));
     }
 
     @ParameterizedTest
@@ -126,31 +114,9 @@ class PersonnelCodeNormalizeUtilsTest {
     }
 
     @Test
-    void extractsFullBirthDateFromNormalizedEighteenDigitId() {
-        assertEquals(LocalDate.of(1949, 12, 31),
-                PersonnelCodeNormalizeUtils.birthDateFromChinaId(" 110105-19491231-002x "));
-        assertEquals(LocalDate.of(2000, 2, 29),
-                PersonnelCodeNormalizeUtils.birthDateFromChinaId("110105200002290021"));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"110105491231002", "not-an-id", "11010519491231002A"})
-    void absentEighteenDigitIdReturnsNullForImportFallback(String value) {
-        assertNull(PersonnelCodeNormalizeUtils.birthDateFromChinaId(value));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"110105200102290021", "110101199013011234", "110101199000011234"})
-    void impossibleCalendarDateReturnsNullForImportFallback(String value) {
-        assertNull(PersonnelCodeNormalizeUtils.birthDateFromChinaId(value));
-    }
-
-    @Test
     void fullWidthCharactersAndDashVariantsNormalizeLikeAscii() {
         assertEquals("E12", PersonnelCodeNormalizeUtils.normalizeNaturalKey("Ｅ－12"));
         assertEquals("E12", PersonnelCodeNormalizeUtils.normalizeNaturalKey("e–1２"));
-        assertEquals(LocalDate.of(1990, 1, 1),
-                PersonnelCodeNormalizeUtils.birthDateFromChinaId("１１０１０１１９９００１０１１２３Ｘ"));
     }
 
 }

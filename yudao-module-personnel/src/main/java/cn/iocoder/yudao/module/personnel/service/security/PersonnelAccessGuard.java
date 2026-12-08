@@ -57,7 +57,7 @@ public class PersonnelAccessGuard {
         }
     }
 
-    public void assertCanImport(boolean commit) {
+    public void assertCanImport() {
         assertPermission("personnel:employee:import");
     }
 

@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.personnel.dal.mysql.employee;
 
 import cn.hutool.core.util.StrUtil;
-import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelEmployeePageReqVO;
@@ -47,13 +46,6 @@ public interface PersonnelEmployeeMapper extends BaseMapperX<PersonnelEmployeeDO
                                 .le(PersonnelEmployeeDO::getShiftArrivalDate, cnVacationCutoff)
                                 .or(o -> o.ne(PersonnelEmployeeDO::getNationality, "Chinese")
                                         .le(PersonnelEmployeeDO::getShiftArrivalDate, otherVacationCutoff))));
-    }
-
-    default PageResult<PersonnelEmployeeDO> selectEmployeePage(PersonnelEmployeePageReqVO req,
-            Collection<Long> deptIds, LocalDate minBirthDate, LocalDate maxBirthDate,
-            LocalDate cnVacationCutoff, LocalDate otherVacationCutoff) {
-        return selectPage(req, rosterQuery(req, deptIds, minBirthDate, maxBirthDate,
-                cnVacationCutoff, otherVacationCutoff).orderByAsc(PersonnelEmployeeDO::getId));
     }
 
     default List<PersonnelEmployeeDO> selectListByEmployeeNos(Collection<String> employeeNos) {

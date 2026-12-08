@@ -1,20 +1,12 @@
 package cn.iocoder.yudao.module.personnel.util;
 
 import cn.hutool.core.util.StrUtil;
-import cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO;
-import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
-import cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils;
 
 import java.text.Normalizer;
-import java.time.DateTimeException;
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
 import java.util.List;
-import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
+import java.util.Locale;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.EMPLOYEE_PLANT_INVALID;
 import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.EMPLOYEE_PHONE_FORMAT_INVALID;
 
 public final class PersonnelCodeNormalizeUtils {
@@ -50,48 +42,6 @@ public final class PersonnelCodeNormalizeUtils {
             case "埃及", "EGYPT", "EGYPTIAN", "EGYPTIANS", "EG", "EGYPTE", "EGYPTIEN", "EGYPTIENNE", "埃及 (EGYPTIAN)", "埃及(EGYPTIAN)" -> "Egyptian";
             default -> nationality;
         };
-    }
-
-    public static void normalizeCodes(PersonnelEmployeeDO employee,
-            List<cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO> areas) {
-        employee.setNationality(normalizeNationality(employee.getNationality()));
-        if (employee.getDutyStatus() != null) {
-            employee.setDutyStatus(normalizeDutyStatus(employee.getDutyStatus()));
-        }
-        String area = StrUtil.trimToNull(employee.getArea());
-        employee.setArea(area == null ? null : areas.stream().map(dict -> dict.getValue())
-                .filter(value -> value.equalsIgnoreCase(area)).findFirst().orElse(area));
-    }
-
-    public static String resolvePlant(String value, List<DictDataRespDTO> plants) {
-        String plant = StrUtil.trimToNull(value);
-        if (plant == null) {
-            return null;
-        }
-        List<DictDataRespDTO> enabled = plants.stream()
-                .filter(dict -> !CommonStatusEnum.DISABLE.getStatus().equals(dict.getStatus())).toList();
-        for (DictDataRespDTO dict : enabled) {
-            if (plant.equalsIgnoreCase(StrUtil.trim(dict.getValue()))) {
-                return dict.getValue();
-            }
-        }
-        for (DictDataRespDTO dict : enabled) {
-            if (plant.equalsIgnoreCase(StrUtil.trim(dict.getLabel()))) {
-                return dict.getValue();
-            }
-        }
-        throw exception(EMPLOYEE_PLANT_INVALID);
-    }
-
-    public static String plantLabel(String plant) {
-        if (plant == null) {
-            return "";
-        }
-        if ("UNASSIGNED".equals(plant)) {
-            return "未分配厂区";
-        }
-        String label = DictFrameworkUtils.parseDictDataLabel("personnel_plant", plant);
-        return label == null ? plant : label;
     }
 
     public static List<String> dutyStatusAliases(String status) {
@@ -153,30 +103,6 @@ public final class PersonnelCodeNormalizeUtils {
             case "PURE_CONTRACTOR", "PURE CONTRACTOR", "纯承包商/属地管理", "纯承包商" -> "PURE_CONTRACTOR";
             default -> type;
         };
-    }
-
-    public static String normalizeNationalityBucket(String value) {
-        String nationality = normalizeNationality(value);
-        if (nationality == null) {
-            return "International";
-        }
-        return switch (nationality.toUpperCase(Locale.ROOT)) {
-            case "CHINESE" -> "Chinese";
-            case "NIGERIEN" -> "Nigerien";
-            default -> "International";
-        };
-    }
-
-    public static LocalDate birthDateFromChinaId(String value) {
-        String id = normalizeNaturalKey(value);
-        if (id == null || !id.matches("[0-9]{17}[0-9X]")) {
-            return null;
-        }
-        try {
-            return LocalDate.parse(id.substring(6, 14), DateTimeFormatter.BASIC_ISO_DATE);
-        } catch (DateTimeException e) {
-            return null; // impossible date: caller falls back like a missing 18-digit ID
-        }
     }
 
 }

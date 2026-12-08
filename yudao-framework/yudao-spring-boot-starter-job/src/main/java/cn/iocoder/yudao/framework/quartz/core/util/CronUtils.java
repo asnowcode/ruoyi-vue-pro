@@ -8,7 +8,6 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-import java.util.TimeZone;
 
 /**
  * Quartz Cron 表达式的工具类
@@ -39,7 +38,6 @@ public class CronUtils {
         CronExpression cron;
         try {
             cron = new CronExpression(cronExpression);
-            cron.setTimeZone(TimeZone.getDefault());
         } catch (ParseException e) {
             throw new IllegalArgumentException(e.getMessage());
         }

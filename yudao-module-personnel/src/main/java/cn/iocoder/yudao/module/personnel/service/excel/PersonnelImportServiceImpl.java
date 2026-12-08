@@ -49,7 +49,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
 
     @Override
     public PersonnelImportPreviewRespVO previewImport(MultipartFile file) throws IOException {
-        accessGuard.assertCanImport(false);
+        accessGuard.assertCanImport();
         byte[] bytes = readFile(file);
         return DataPermissionUtils.executeIgnore(() -> {
             var result = new PersonnelImportPreviewRespVO();
@@ -64,7 +64,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     @LogRecord(type = PERSONNEL_EMPLOYEE_TYPE, subType = PERSONNEL_IMPORT_COMMIT_SUB_TYPE, bizNo = "0",
             success = "导入文件 {{#fileSha256}}，新增 {{#createdCount}}，更新 {{#updatedCount}}")
     public PersonnelImportCommitRespVO commitImport(MultipartFile file, String expectedFileSha256) throws IOException {
-        accessGuard.assertCanImport(true);
+        accessGuard.assertCanImport();
         byte[] bytes = readFile(file);
         String sha = digest(bytes);
         if (!sha.equals(expectedFileSha256)) {
