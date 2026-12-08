@@ -10,6 +10,8 @@ import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.*;
 import cn.iocoder.yudao.module.personnel.service.employee.PersonnelEmployeeService;
 import cn.iocoder.yudao.module.personnel.service.excel.PersonnelImportService;
 import cn.iocoder.yudao.module.personnel.service.excel.PersonnelEmployeeExportUtils;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
+import com.mzt.logapi.context.LogRecordContext;
 import com.mzt.logapi.starter.annotation.LogRecord;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletResponse;
@@ -30,12 +32,18 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 public class PersonnelEmployeeController {
     @Resource private PersonnelEmployeeService employeeService;
     @Resource private PersonnelImportService importService;
+    @Resource private PersonnelScopeResolver scopeResolver;
 
     @GetMapping("/page")
     @PreAuthorize("@ss.hasPermission('personnel:employee:query')")
     @RateLimiter(time = 60, count = 30, keyResolver = UserRateLimiterKeyResolver.class)
-    @LogRecord(type = "PERSONNEL 员工", subType = "查询花名册", bizNo = "0", success = "查询花名册第 {{#req.pageNo}} 页")
+    @LogRecord(type = "PERSONNEL 员工", subType = "查询花名册", bizNo = "0", success = "查询花名册第 {{#req.pageNo}} 页",
+            condition = "{{#supervisorAudit ?: false}}")
     public CommonResult<PageResult<PersonnelEmployeePageRespVO>> getEmployeePage(@Valid PersonnelEmployeePageReqVO req) {
+        // 翻页审计只针对现场监督（Deny Overrides 刷表风险），其余角色的高频读不写 operate log
+        if (scopeResolver.resolve().supervisorDeny()) {
+            LogRecordContext.putVariable("supervisorAudit", true);
+        }
         return success(employeeService.getEmployeePage(req));
     }
 

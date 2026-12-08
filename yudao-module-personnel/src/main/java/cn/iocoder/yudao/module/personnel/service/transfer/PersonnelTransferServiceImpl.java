@@ -104,7 +104,8 @@ public class PersonnelTransferServiceImpl implements PersonnelTransferService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     @LogRecord(type = PERSONNEL_TRANSFER_TYPE, subType = PERSONNEL_TRANSFER_ACCEPT_SUB_TYPE,
-            bizNo = "{{#req.ids[0]}}", success = "接收动迁 {{#req.ids}}")
+            // 批量动迁按规范记 bizNo="0"（明细在 success 正文），单条仍记 transferId
+            bizNo = "{{#req.ids.size() > 1 ? '0' : #req.ids[0]}}", success = "接收动迁 {{#req.ids}}")
     public void acceptTransfer(PersonnelTransferActionReqVO req) {
         accessGuard.assertPermission("personnel:transfer:accept");
         handleTransfers(req.getIds(), "ACCEPTED", null);

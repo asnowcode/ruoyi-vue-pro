@@ -19,6 +19,7 @@ class PersonnelEmployeeControllerTest extends BaseMockitoUnitTest {
     @InjectMocks private PersonnelEmployeeController controller;
     @Mock private PersonnelEmployeeService employeeService;
     @Mock private PersonnelImportService importService;
+    @Mock private cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver scopeResolver;
 
     @Test
     void summaryAndImportUseTheV2ShapeAndExactParameters() throws Exception {
@@ -66,6 +67,22 @@ class PersonnelEmployeeControllerTest extends BaseMockitoUnitTest {
                 .getMethod("getEmployeePage", PersonnelEmployeePageReqVO.class).getAnnotation(com.mzt.logapi.starter.annotation.LogRecord.class);
         assertFalse(audit.condition().isEmpty());
         assertEquals("{{#supervisorAudit ?: false}}", audit.condition());
+        var req = new PersonnelEmployeePageReqVO();
+        com.mzt.logapi.context.LogRecordContext.clear();
+        try {
+            // 生产环境由 @LogRecord 切面压栈；直调控制器需自建同名 span
+            com.mzt.logapi.context.LogRecordContext.putEmptySpan();
+            when(scopeResolver.resolve()).thenReturn(new cn.iocoder.yudao.module.personnel.service.security.PersonnelScope(
+                    java.util.List.of(), java.util.List.of(), false, false, false));
+            controller.getEmployeePage(req);
+            assertNull(com.mzt.logapi.context.LogRecordContext.getVariable("supervisorAudit"));
+            when(scopeResolver.resolve()).thenReturn(new cn.iocoder.yudao.module.personnel.service.security.PersonnelScope(
+                    java.util.List.of(), java.util.List.of(), false, true, false));
+            controller.getEmployeePage(req);
+            assertEquals(Boolean.TRUE, com.mzt.logapi.context.LogRecordContext.getVariable("supervisorAudit"));
+        } finally {
+            com.mzt.logapi.context.LogRecordContext.clear();
+        }
     }
 
     @Test

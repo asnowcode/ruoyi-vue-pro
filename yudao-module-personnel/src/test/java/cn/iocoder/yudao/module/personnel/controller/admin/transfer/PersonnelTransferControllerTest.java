@@ -85,7 +85,8 @@ class PersonnelTransferControllerTest extends BaseMockitoUnitTest {
         for (var method : cn.iocoder.yudao.module.personnel.service.transfer.PersonnelTransferServiceImpl.class.getDeclaredMethods()) {
             var audit = method.getAnnotation(LogRecord.class);
             if (audit != null) {
-                auditCount++; assertTrue(Set.of("0", "{{#id}}", "{{#req.id}}", "{{#req.ids[0]}}").contains(audit.bizNo()));
+                auditCount++; assertTrue(Set.of("0", "{{#id}}", "{{#req.id}}",
+                        "{{#req.ids.size() > 1 ? '0' : #req.ids[0]}}").contains(audit.bizNo()));
             }
         }
         assertEquals(5, auditCount);
