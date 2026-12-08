@@ -103,11 +103,11 @@ class PersonnelTransferServiceImplTest extends PersonnelV2TestSupport {
             assertServiceException(() -> transfers.cancelTransfer(row.getId()), TRANSFER_NOT_PENDING);
             assertServiceException(() -> transfers.forceCancelTransfer(reject(row.getId())), TRANSFER_NOT_PENDING);
         }
-        // R1 finding E：只有驳回才发“被拒绝”站内信；撤回/强制取消不得谎报为驳回
+        // Design line 491: reject, cancel and force-cancel all send the rejected template.
         var messages = ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
-        verify(notifyApi, times(1)).sendSingleMessageToAdmin(messages.capture());
-        assertEquals("personnel_transfer_rejected", messages.getAllValues().getFirst().getTemplateCode());
-        assertEquals("未到达", messages.getAllValues().getFirst().getTemplateParams().get("rejectReason"));
+        verify(notifyApi, times(3)).sendSingleMessageToAdmin(messages.capture());
+        assertTrue(messages.getAllValues().stream().allMatch(msg -> "personnel_transfer_rejected".equals(msg.getTemplateCode())
+                && msg.getTemplateParams().get("rejectReason") != null));
     }
 
     @Test
