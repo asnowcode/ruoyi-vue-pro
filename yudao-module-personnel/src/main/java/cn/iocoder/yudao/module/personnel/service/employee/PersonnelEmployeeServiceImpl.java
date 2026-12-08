@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.personnel.dal.mysql.cnprofile.PersonnelEmployeeCn
 import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMapper;
 import cn.iocoder.yudao.module.personnel.dal.mysql.visa.PersonnelEmployeeVisaPermitMapper;
 import cn.iocoder.yudao.module.personnel.enums.EmploymentStatusEnum;
+import cn.iocoder.yudao.module.personnel.enums.PersonnelDutyStatusEnum;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
 import cn.iocoder.yudao.module.personnel.util.PersonnelCodeNormalizeUtils;
 import cn.iocoder.yudao.module.personnel.util.PersonnelSensitiveFieldUtils;
@@ -367,11 +368,11 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     }
 
     private void countMember(Stats stats, Member member) {
-        if ("STANDBY".equals(member.getDutyStatus())) {
+        if ("ON_HOLD".equals(member.getDutyStatus())) {
             stats.setStandby(stats.getStandby() + 1);
             return;
         }
-        boolean duty = "ON_DUTY".equals(member.getDutyStatus());
+        boolean duty = PersonnelDutyStatusEnum.valueOf(member.getDutyStatus()).isOnDuty();
         switch (PersonnelCodeNormalizeUtils.normalizeNationalityBucket(member.getNationality())) {
             case "Chinese" -> {
                 if (duty) stats.setDCn(stats.getDCn() + 1);

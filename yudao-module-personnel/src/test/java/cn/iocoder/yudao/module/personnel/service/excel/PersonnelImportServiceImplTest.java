@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.personnel.service.excel;
 
 import cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO;
 import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelTestScopes;
 import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -86,6 +88,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     @MockitoSpyBean private PersonnelEmployeeMapper employeeMapper;
     @MockitoSpyBean private PersonnelEmployeeCnProfileMapper profileMapper;
     @MockitoBean private PermissionCommonApi permissionApi;
+    @MockitoBean private PersonnelScopeResolver scopeResolver;
     @MockitoBean private DeptApi deptApi;
     @MockitoBean private DictDataApi dictDataApi;
     @MockitoBean private ConfigApi configApi;
@@ -93,6 +96,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
 
     @BeforeEach
     void setUp() {
+        when(scopeResolver.resolve()).thenAnswer(invocation -> PersonnelTestScopes.resolve(permissionApi));
         TenantContextHolder.setTenantId(1L);
         login();
         when(permissionApi.hasAnyPermissions(eq(7L), anyString())).thenReturn(true);
@@ -123,11 +127,11 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false, true", "true, false", "false, false"})
-    void previewAndCommitRequireImportAndSensitiveQueryPermissions(boolean canImport, boolean canQuerySensitive) throws Exception {
+    @ValueSource(booleans = {true, false})
+    void previewAndCommitRequireImportPermission(boolean canQuerySensitive) throws Exception {
         var file = file(ROSTER_1, 1, List.of(roster("Alice", "P1")));
         var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
-        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:import")).thenReturn(canImport);
+        when(permissionApi.hasAnyPermissions(7L, "personnel:employee:import")).thenReturn(false);
         when(permissionApi.hasAnyPermissions(7L, "personnel:employee:query-sensitive")).thenReturn(canQuerySensitive);
         assertAll(
                 () -> assertEquals(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), assertThrows(ServiceException.class,
@@ -143,7 +147,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"On Vacation,ON_LEAVE", "Vacation,ON_LEAVE", "休假中,ON_LEAVE", "unknown,STANDBY", ",STANDBY"})
+    @CsvSource({"On Vacation,ON_LEAVE", "Vacation,ON_LEAVE", "休假中,ON_LEAVE", "unknown,ON_HOLD", ",ON_HOLD"})
     void importStoresCanonicalDutyStatusOnCreateAndUpdate(String raw, String expected) throws Exception {
         var data = roster("Alice", "P1");
         data.put("Status", raw);
@@ -151,13 +155,13 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
         var saved = employeeMapper.selectList().getFirst();
         assertEquals(expected, saved.getDutyStatus());
-        employeeMapper.updateById(new PersonnelEmployeeDO().setId(saved.getId()).setDutyStatus("ON_DUTY"));
+        employeeMapper.updateById(new PersonnelEmployeeDO().setId(saved.getId()).setDutyStatus("ON_DUTY_DAY"));
         assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
         assertEquals(expected, employeeMapper.selectById(saved.getId()).getDutyStatus());
     }
 
     @ParameterizedTest
-    @CsvSource({"CNPC_CN_REPORT,ON_DUTY", "CNPC_CN_REPORT,ON_LEAVE", "ROSTER_GENERAL,ON_DUTY", "ROSTER_GENERAL,ON_LEAVE"})
+    @CsvSource({"CNPC_CN_REPORT,ON_DUTY_DAY", "CNPC_CN_REPORT,ON_LEAVE", "ROSTER_GENERAL,ON_DUTY_DAY", "ROSTER_GENERAL,ON_LEAVE"})
     void importWithoutDutyColumnDefaultsOnCreateAndPreservesDutyOnUpdate(String template, String duty) throws Exception {
         boolean cnReport = "CNPC_CN_REPORT".equals(template);
         var headers = cnReport ? CN : ROSTER_1.stream().filter(header -> !"Status".equals(header)).toList();
@@ -165,7 +169,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         var file = file(headers, cnReport ? 6 : 1, List.of(data));
         assertTrue(commit(file, template).isSuccess());
         var saved = employeeMapper.selectList().getFirst();
-        assertEquals("STANDBY", saved.getDutyStatus());
+        assertEquals("ON_HOLD", saved.getDutyStatus());
         employeeMapper.updateById(new PersonnelEmployeeDO().setId(saved.getId()).setDutyStatus(duty));
 
         assertTrue(commit(file, template).isSuccess());
@@ -237,12 +241,12 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     void rosterUpdateWithoutAreaOrPlantColumnKeepsStoredValues() throws Exception {
         var existing = employee("Alice", "P1", "E1");
         employeeMapper.updateById(new PersonnelEmployeeDO().setId(existing.getId())
-                .setArea("Goumeri").setPlant("PLANT_1").setDutyStatus("ON_DUTY"));
+                .setArea("Goumeri").setPlant("PLANT_1").setDutyStatus("ON_DUTY_DAY"));
 
         var noAreaNoPlant = ROSTER_1.stream().filter(h -> !"Area".equals(h)).toList();
         var row1 = roster("Alice", "P1");
         row1.put("Position", "Lead Operator");
-        row1.put("Status", "ON_DUTY");
+        row1.put("Status", "ON_DUTY_DAY");
         assertTrue(commit(file(noAreaNoPlant, 1, List.of(row1)), "ROSTER_GENERAL").isSuccess());
         var after1 = employeeMapper.selectById(existing.getId());
         assertEquals("Goumeri", after1.getArea());
@@ -253,7 +257,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         plantOnly.add("Plant");
         var row2 = roster("Alice", "P1");
         row2.put("Plant", "PLANT_2");
-        row2.put("Status", "ON_DUTY");
+        row2.put("Status", "ON_DUTY_DAY");
         assertTrue(commit(file(plantOnly, 1, List.of(row2)), "ROSTER_GENERAL").isSuccess());
         var after2 = employeeMapper.selectById(existing.getId());
         assertEquals("Goumeri", after2.getArea());
@@ -268,7 +272,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
 
         var row4 = roster("Alice", "P1");
         row4.put("Area", "");
-        row4.put("Status", "ON_DUTY");
+        row4.put("Status", "ON_DUTY_DAY");
         assertTrue(commit(file(ROSTER_1, 1, List.of(row4)), "ROSTER_GENERAL").isSuccess());
         var after4 = employeeMapper.selectById(existing.getId());
         assertNull(after4.getArea());
@@ -834,7 +838,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
             assertEquals(401, result.getUpdated());
         }
         assertAll(
-                () -> verify(permissionApi, atMost(commit ? 2 : 1)).getDeptDataPermission(7L),
+                () -> verify(permissionApi, atMost(2)).getDeptDataPermission(7L),
                 () -> verify(deptApi, times(1)).validateDeptList(List.of(12L)));
     }
 
@@ -890,20 +894,20 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void nullDepartmentScopeHidesMatchesAndDeniesCommit() throws Exception {
+    void nullDepartmentScopeDeniesPreviewAndCommit() throws Exception {
         employee("Alice", "P1", "E1");
         var file = file(ROSTER_1, 1, List.of(roster("Alice", "P1")));
-        when(permissionApi.getDeptDataPermission(7L)).thenReturn(null);
         var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
-        var row = preview.getRows().getFirst();
-        assertEquals("INVALID", row.getStatus());
-        assertNull(row.getEmployeeId());
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(null);
+        login();
+        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(),
+                () -> service.previewImport(file, "ROSTER_GENERAL", 12L));
         assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(),
                 () -> service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)));
     }
 
     @Test
-    void previewHidesOutOfScopeMatchesButKeepsTenantAndCommitRequiresHrOrAll() throws Exception {
+    void importRejectsRowsOutsideDepartmentScopeAndPreservesTenantFiltering() throws Exception {
         var employee = employee("Alice", "P1", "E1");
         var file = file(ROSTER_1, 1, List.of(roster("Alice", "P1")));
         when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(Set.of(99L)));
@@ -911,8 +915,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         var preview = service.previewImport(file, "ROSTER_GENERAL", 12L);
         assertEquals("INVALID", preview.getRows().getFirst().getStatus(), preview.toString());
         assertNull(preview.getRows().getFirst().getEmployeeId());
-        assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)));
-        when(permissionApi.hasAnyRoles(7L, "personnel_hr")).thenReturn(true);
+        assertFalse(service.commitImport(file, "ROSTER_GENERAL", 12L, payload(preview)).isSuccess());
         when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(Set.of(12L)));
         login();
         assertTrue(commit(file, "ROSTER_GENERAL").isSuccess());
@@ -1452,7 +1455,7 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
         assertEquals(2, savedCn.getSex());
         assertEquals(LocalDate.of(1992, 8, 9), savedCn.getBirthDate());
         assertEquals("AB", savedCn.getBloodType());
-        assertEquals("ON_DUTY", savedCn.getDutyStatus());
+        assertEquals("ON_DUTY_DAY", savedCn.getDutyStatus());
         assertEquals(existing.getId(), employeeMapper.selectById(existing.getId()).getId());
 
         // Missing China ID for Chinese employee is strictly rejected as INVALID
@@ -1587,8 +1590,8 @@ class PersonnelImportServiceImplTest extends BaseDbUnitTest {
             return inner;
         }
         @Bean @Lazy(false)
-        DataPermissionRuleHandler permissionHandler(MybatisPlusInterceptor interceptor, PermissionCommonApi permissionApi) {
-            var handler = new DataPermissionRuleHandler(new DataPermissionRuleFactoryImpl(List.of(new PersonnelDataPermissionRule(permissionApi))));
+        DataPermissionRuleHandler permissionHandler(MybatisPlusInterceptor interceptor, PersonnelScopeResolver scopeResolver) {
+            var handler = new DataPermissionRuleHandler(new DataPermissionRuleFactoryImpl(List.of(new PersonnelDataPermissionRule(scopeResolver))));
             MyBatisUtils.addInterceptor(interceptor, new DataPermissionInterceptor(handler), 0);
             return handler;
         }

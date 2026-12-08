@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.personnel.service.employee;
 
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelTestScopes;
 import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -78,12 +80,14 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     @MockitoBean private AdminUserApi adminUserApi;
     @MockitoBean private ConfigApi configApi;
     @MockitoBean private PermissionCommonApi permissionApi;
+    @MockitoBean private PersonnelScopeResolver scopeResolver;
     @MockitoBean private DeptApi deptApi;
     @MockitoBean private RoleApi roleApi;
     @MockitoBean private cn.iocoder.yudao.module.system.api.dict.DictDataApi dictDataApi;
 
     @BeforeEach
     void setUp() {
+        when(scopeResolver.resolve()).thenAnswer(invocation -> PersonnelTestScopes.resolve(permissionApi));
         TenantContextHolder.setTenantId(1L);
         SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(7L).setUserType(UserTypeEnum.ADMIN.getValue()), new org.springframework.mock.web.MockHttpServletRequest());
         when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
@@ -97,7 +101,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
             java.util.Map<String, String> labels = switch ((String) call.getArgument(0)) {
                 case "system_user_sex" -> java.util.Map.of("1", "男", "2", "女");
                 case "personnel_nationality" -> java.util.Map.of("Chinese", "中国", "Nigerien", "尼日尔");
-                case "personnel_duty_status" -> java.util.Map.of("ON_DUTY", "当班", "ON_LEAVE", "休假", "STANDBY", "待命");
+                case "personnel_duty_status" -> java.util.Map.of("ON_DUTY_DAY", "当班", "ON_LEAVE", "休假", "ON_HOLD", "待命");
                 case "personnel_plant" -> java.util.Map.of("PLANT_1", "一厂", "PLANT_2", "二厂", "PLANT_3", "三厂");
                 case "personnel_employment_status" -> java.util.Map.of("ACTIVE", "在职", "DEMOBILIZED", "已撤场");
                 default -> java.util.Map.of();
@@ -162,7 +166,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"On Vacation,ON_LEAVE", "Vacation,ON_LEAVE", "休假中,ON_LEAVE", "当班,ON_DUTY", "unknown,STANDBY", ",STANDBY"})
+    @CsvSource({"On Vacation,ON_LEAVE", "Vacation,ON_LEAVE", "休假中,ON_LEAVE", "当班,ON_DUTY_DAY", "unknown,ON_HOLD", ",ON_HOLD"})
     void allFormWritesStoreCanonicalDutyStatus(String raw, String expected) {
         var req = createRequest(12L);
         req.setDutyStatus(raw);
@@ -181,7 +185,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false,ON_DUTY", "false,ON_LEAVE", "true,ON_DUTY", "true,ON_LEAVE"})
+    @CsvSource({"false,ON_DUTY_DAY", "false,ON_LEAVE", "true,ON_DUTY_DAY", "true,ON_LEAVE"})
     void formUpdateWithoutDutyKeepsStoredDuty(boolean site, String duty) {
         var employee = insertEmployee(12L);
         employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setDutyStatus(duty).setSiteManagerUserId(7L));
@@ -202,7 +206,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
         var req = createRequest(12L);
         req.setNationality(raw);
-        req.setDutyStatus("ON_DUTY");
+        req.setDutyStatus("ON_DUTY_DAY");
         var saved = service.getEmployee(service.createEmployee(req));
         assertEquals(expected, saved.getNationality());
         var update = updateRequest(saved);
@@ -220,7 +224,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     @ValueSource(strings = {"Nigérien", "Nigérienne"})
     void summaryBucketsExistingAccentedNationalityAsNigerien(String nationality) {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
-        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", nationality, "ON_DUTY");
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", nationality, "ON_DUTY_DAY");
         insertSummaryEmployee(12L, "Goumeri", "PLANT_1", nationality, "ON_LEAVE");
         var stats = service.getDeptSummary(12L).getGrandStats();
         assertEquals(1, stats.getDNi());
@@ -232,14 +236,14 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     @Test
     void standbyFilterReturnsExactlySummaryStandbyIncludingLegacyValues() {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
-        for (String duty : java.util.Arrays.asList(null, "", " ", "unknown", "STANDBY", "当班", " on duty ", "ON_DUTY", "On Vacation", "休假", "ON_LEAVE")) {
+        for (String duty : java.util.Arrays.asList(null, "", " ", "unknown", "ON_HOLD", "当班", " on duty ", "ON_DUTY_DAY", "On Vacation", "休假", "ON_LEAVE")) {
             insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", duty);
         }
         var expected = service.getDeptSummary(12L).getRecords().stream()
-                .filter(member -> "STANDBY".equals(member.getDutyStatus())).map(member -> member.getId()).sorted().toList();
+                .filter(member -> "ON_HOLD".equals(member.getDutyStatus())).map(member -> member.getId()).sorted().toList();
         var req = new PersonnelEmployeePageReqVO();
         req.setDeptId(12L);
-        req.setDutyStatus("STANDBY");
+        req.setDutyStatus("ON_HOLD");
         assertEquals(expected, service.getEmployeePage(req).getList().stream().map(PersonnelEmployeeDO::getId).sorted().toList());
         assertEquals(5, expected.size());
     }
@@ -319,7 +323,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
 
     @Test
     void siteUpdateDerivesPlantFromStoredArea() {
-        var employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_2", "Chinese", "ON_DUTY");
+        var employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_2", "Chinese", "ON_DUTY_DAY");
         employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSiteManagerUserId(7L));
         var form = new PersonnelEmployeeSiteUpdateReqVO();
         form.setId(employee.getId());
@@ -330,7 +334,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     @Test
     void summaryUsesMappedPlantBeforeStoredPlant() {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
-        insertSummaryEmployee(12L, "Goumeri", "PLANT_2", "Chinese", "ON_DUTY");
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_2", "Chinese", "ON_DUTY_DAY");
         assertEquals("PLANT_1", service.getDeptSummary(12L).getRecords().getFirst().getPlant());
     }
 
@@ -498,7 +502,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         PersonnelEmployeeDO owned = insertEmployee(99L);
         owned.setSiteManagerUserId(7L);
         employeeMapper.updateById(owned);
-        scope(Set.of(), true);
+        scope(Set.of(99L), true);
         when(permissionApi.hasAnyPermissions(7L, "personnel:employee:hr-edit")).thenReturn(false);
         when(permissionApi.hasAnyPermissions(7L, "personnel:employee:demobilize")).thenReturn(false);
         PersonnelEmployeeSiteUpdateReqVO site = new PersonnelEmployeeSiteUpdateReqVO();
@@ -522,7 +526,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     void siteFullFormClearsAllSevenFieldsAndVacationProfileCamp(String blank) {
         PersonnelEmployeeDO employee = insertEmployee(12L);
         employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSiteManagerUserId(7L)
-                .setDutyStatus("ON_DUTY").setWorkLocation("Line 1").setPhoneNo("12345").setRemarks("note")
+                .setDutyStatus("ON_DUTY_DAY").setWorkLocation("Line 1").setPhoneNo("12345").setRemarks("note")
                 .setShiftArrivalDate(LocalDate.of(2026, 1, 1)).setVacationDate(LocalDate.of(2026, 2, 1)));
         PersonnelEmployeeCnProfileDO profile = insertProfile(employee.getId());
         profile.setIsInProjectCountry(false);
@@ -538,7 +542,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         service.siteUpdateEmployee(req);
 
         PersonnelEmployeeDO saved = service.getEmployee(employee.getId());
-        assertEquals(blank == null ? "ON_DUTY" : "STANDBY", saved.getDutyStatus());
+        assertEquals(blank == null ? "ON_DUTY_DAY" : "ON_HOLD", saved.getDutyStatus());
         for (String field : List.of("workLocation", "livingCamp", "phoneNo", "remarks",
                 "shiftArrivalDate", "vacationDate")) {
             assertNull(cn.hutool.core.util.ReflectUtil.getFieldValue(saved, field), field);
@@ -556,7 +560,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         PersonnelEmployeeCnProfileDO profile = insertProfile(employee.getId());
         PersonnelEmployeeSiteUpdateReqVO req = new PersonnelEmployeeSiteUpdateReqVO();
         req.setId(employee.getId());
-        req.setDutyStatus(" ON_DUTY ");
+        req.setDutyStatus(" ON_DUTY_DAY ");
         req.setWorkLocation(" Line 1 ");
         req.setLivingCamp(" Camp B ");
         req.setPhoneNo(" 12345 ");
@@ -565,7 +569,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         service.siteUpdateEmployee(req);
 
         PersonnelEmployeeDO saved = service.getEmployee(employee.getId());
-        assertEquals("ON_DUTY", saved.getDutyStatus());
+        assertEquals("ON_DUTY_DAY", saved.getDutyStatus());
         assertEquals("Line 1", saved.getWorkLocation());
         assertEquals("Camp B", saved.getLivingCamp());
         assertEquals("12345", saved.getPhoneNo());
@@ -885,7 +889,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void areaAndKeywordPreserveSelfAndSiteManagerReadScope() {
+    void areaAndKeywordHonorDepartmentScope() {
         PersonnelEmployeeDO self = insertEmployee(12L);
         PersonnelEmployeeDO managed = insertEmployee(13L);
         PersonnelEmployeeDO hidden = insertEmployee(99L);
@@ -899,7 +903,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
         req.setArea("Sokor");
         req.setKeyword("MATCH");
-        scope(Set.of(), true);
+        scope(Set.of(12L, 13L), false);
 
         var page = service.getEmployeePage(req);
 
@@ -908,7 +912,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
                 .map(PersonnelEmployeeDO::getId).collect(java.util.stream.Collectors.toSet()));
         scope(Set.of(), false);
         assertEquals(0L, service.getEmployeePage(req).getTotal());
-        scope(Set.of(100L), false);
+        scope(Set.of(13L), false);
         assertEquals(List.of(managed.getId()), service.getEmployeePage(req).getList().stream()
                 .map(PersonnelEmployeeDO::getId).toList());
     }
@@ -1171,8 +1175,8 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     void siteManagerRoundTripsPlaintextPhoneWithoutSensitivePermission() {
         PersonnelEmployeeDO employee = insertEmployee(12L);
         employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSiteManagerUserId(7L)
-                .setPhoneNo("13800000000").setDutyStatus("ON_DUTY"));
-        scope(Set.of(), true);
+                .setPhoneNo("13800000000").setDutyStatus("ON_DUTY_DAY"));
+        scope(Set.of(12L), true);
         when(permissionApi.hasAnyPermissions(7L, "personnel:employee:query-sensitive")).thenReturn(false);
         var detail = maskedDetail(employee.getId());
         assertEquals("13800000000", detail.get("phoneNo").asString());
@@ -1183,7 +1187,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
 
         PersonnelEmployeeDO saved = employeeMapper.selectById(employee.getId());
         assertEquals("13800000000", saved.getPhoneNo());
-        assertEquals("STANDBY", saved.getDutyStatus());
+        assertEquals("ON_HOLD", saved.getDutyStatus());
     }
 
     @Test
@@ -1246,10 +1250,10 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
                 new DeptRespDTO().setId(13L).setParentId(12L).setName("Team")));
         insertSummaryEmployee(12L, "Goumeri", null, "中方", "在岗");
         insertSummaryEmployee(13L, "Koulele", "PLANT_2", "尼方", "休假");
-        insertSummaryEmployee(14L, "Goumeri", "PLANT_1", "Indian", "ON_DUTY");
-        insertSummaryEmployee(14L, "  ", "PLANT_1", "Chinese", "STANDBY");
-        insertSummaryEmployee(99L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
-        PersonnelEmployeeDO inactive = insertSummaryEmployee(13L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        insertSummaryEmployee(14L, "Goumeri", "PLANT_1", "Indian", "ON_DUTY_DAY");
+        insertSummaryEmployee(14L, "  ", "PLANT_1", "Chinese", "ON_HOLD");
+        insertSummaryEmployee(99L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY_DAY");
+        PersonnelEmployeeDO inactive = insertSummaryEmployee(13L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY_DAY");
         employeeMapper.updateById(new PersonnelEmployeeDO().setId(inactive.getId()).setEmploymentStatus("DEMOBILIZED"));
 
         var summary = service.getDeptSummary(12L);
@@ -1283,7 +1287,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     @CsvSource({"PLANT_1,一厂", "PLANT_2,二厂", "PLANT_3,三厂", "PLANT_4,PLANT_4", "UNASSIGNED,未分配厂区"})
     void departmentSummaryUsesPlantDictionaryLabels(String plantId, String label) {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
-        insertSummaryEmployee(12L, null, plantId, "Chinese", "ON_DUTY");
+        insertSummaryEmployee(12L, null, plantId, "Chinese", "ON_DUTY_DAY");
 
         var summary = service.getDeptSummary(12L);
         var plant = summary.getPlants().getFirst();
@@ -1328,10 +1332,10 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
         when(deptApi.getChildDeptList(12L)).thenReturn(List.of(
                 new DeptRespDTO().setId(13L).setParentId(12L).setName("Team")));
-        PersonnelEmployeeDO visible = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
-        insertSummaryEmployee(13L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        PersonnelEmployeeDO visible = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY_DAY");
+        insertSummaryEmployee(13L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY_DAY");
         TenantContextHolder.setTenantId(2L);
-        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY_DAY");
         TenantContextHolder.setTenantId(1L);
         scope(Set.of(12L), false);
 
@@ -1341,7 +1345,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     @Test
     void departmentSummarySerializesFrontendStatsAndMasksIdentityButKeepsPhone() {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
-        PersonnelEmployeeDO employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        PersonnelEmployeeDO employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY_DAY");
         employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId())
                 .setChinaIdNo("110101199001011234").setLocalIdNo("NE12345678")
                 .setPassportNo("E12345678").setPhoneNo("+227 90123456"));
@@ -1364,13 +1368,13 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     void rosterExportsUsePageFiltersIgnorePaginationAndKeepPhonePlaintext(boolean sensitive) throws Exception {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
         for (int index = 0; index < 2; index++) {
-            PersonnelEmployeeDO employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+            PersonnelEmployeeDO employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY_DAY");
             employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setEmployeeNo("MATCH" + index)
                     .setChinaIdNo("11010119900101123" + index).setLocalIdNo("LOCAL" + index).setPassportNo("E1234567" + index)
                     .setPhoneNo("+227 90123456").setUniformSize("175 / XL"));
         }
-        insertSummaryEmployee(12L, "Koulele", "PLANT_2", "Chinese", "ON_DUTY");
-        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        insertSummaryEmployee(12L, "Koulele", "PLANT_2", "Chinese", "ON_DUTY_DAY");
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY_DAY");
         PersonnelEmployeePageReqVO request = new PersonnelEmployeePageReqVO();
         request.setDeptId(12L);
         request.setArea("Goumeri");
@@ -1423,10 +1427,10 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     @ValueSource(booleans = {false, true})
     void rosterExportsRetainDataAndTenantScope(boolean sensitive) throws Exception {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
-        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
-        insertSummaryEmployee(99L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY_DAY");
+        insertSummaryEmployee(99L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY_DAY");
         TenantContextHolder.setTenantId(2L);
-        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY");
+        insertSummaryEmployee(12L, "Goumeri", "PLANT_1", "Chinese", "ON_DUTY_DAY");
         TenantContextHolder.setTenantId(1L);
         scope(Set.of(12L), false);
         var response = new org.springframework.mock.web.MockHttpServletResponse();
@@ -1445,7 +1449,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
             "roster,2,French,女,French", "sensitive,1,French,男,French", "summary,2,French,女,French"})
     void exportsUseSeededSexAndNationalityLabels(String endpoint, int sex, String nationality, String sexLabel, String nationalityLabel) throws Exception {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
-        var employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", nationality, "ON_DUTY");
+        var employee = insertSummaryEmployee(12L, "Goumeri", "PLANT_1", nationality, "ON_DUTY_DAY");
         employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setSex(sex));
         var response = new org.springframework.mock.web.MockHttpServletResponse();
         switch (endpoint) {
@@ -1466,7 +1470,7 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
     @Test
     void summaryWorkbookUsesUnassignedPlantLabelInTeamSheet() throws Exception {
         when(deptApi.getDept(12L)).thenReturn(new DeptRespDTO().setId(12L).setName("Production"));
-        insertSummaryEmployee(12L, null, null, "Chinese", "ON_DUTY");
+        insertSummaryEmployee(12L, null, null, "Chinese", "ON_DUTY_DAY");
         var response = new org.springframework.mock.web.MockHttpServletResponse();
 
         service.exportDeptSummary(12L, response);
@@ -1484,10 +1488,10 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
                 new DeptRespDTO().setId(13L).setParentId(12L).setName("Team[]:*?/\\"),
                 new DeptRespDTO().setId(14L).setParentId(13L).setName("Nested"),
                 new DeptRespDTO().setId(15L).setParentId(12L).setName("Team")));
-        insertSummaryEmployee(12L, null, "PLANT_1", "Chinese", "STANDBY");
+        insertSummaryEmployee(12L, null, "PLANT_1", "Chinese", "ON_HOLD");
         for (long deptId : List.of(13L, 14L, 15L)) {
             var employee = insertSummaryEmployee(deptId, deptId == 14L ? "Koulele" : "Goumeri",
-                    deptId == 14L ? "PLANT_2" : "PLANT_1", "Nigerien", "ON_DUTY");
+                    deptId == 14L ? "PLANT_2" : "PLANT_1", "Nigerien", "ON_DUTY_DAY");
             employeeMapper.updateById(new PersonnelEmployeeDO().setId(employee.getId()).setChinaIdNo("CN" + deptId)
                     .setLocalIdNo("NE" + deptId).setPassportNo("PASSPORT" + deptId).setPhoneNo("+227 90123456"));
         }
@@ -1654,9 +1658,9 @@ class PersonnelEmployeeServiceImplTest extends BaseDbUnitTest {
 
         @Bean
         @Lazy(false)
-        DataPermissionRuleHandler permissionHandler(MybatisPlusInterceptor interceptor, PermissionCommonApi permissionApi) {
+        DataPermissionRuleHandler permissionHandler(MybatisPlusInterceptor interceptor, PersonnelScopeResolver scopeResolver) {
             DataPermissionRuleHandler handler = new DataPermissionRuleHandler(new DataPermissionRuleFactoryImpl(
-                    List.of(new PersonnelDataPermissionRule(permissionApi))));
+                    List.of(new PersonnelDataPermissionRule(scopeResolver))));
             MyBatisUtils.addInterceptor(interceptor, new DataPermissionInterceptor(handler), 0);
             return handler;
         }

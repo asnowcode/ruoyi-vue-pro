@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmploy
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.EMPLOYEE_PLANT_INVALID;
+import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.EMPLOYEE_PHONE_FORMAT_INVALID;
 
 public final class PersonnelCodeNormalizeUtils {
 
@@ -35,9 +36,9 @@ public final class PersonnelCodeNormalizeUtils {
         if (nationality == null) {
             return null;
         }
-        String folded = Normalizer.normalize(nationality, Normalizer.Form.NFD)
+        String folded = Normalizer.normalize(Normalizer.normalize(nationality, Normalizer.Form.NFKC), Normalizer.Form.NFD)
                 .replaceAll("\\p{M}+", "")
-                .replaceAll("\\s+", " ")
+                .replaceAll("[\\s\\p{Z}]+", " ").replaceAll("\\s*([()])\\s*", "$1")
                 .toUpperCase(Locale.ROOT);
         return switch (folded) {
             case "中国", "中方", "CHINA", "CN", "CHINESE", "CHINE", "CHINOIS", "CHINOISE", "中国 (CHINESE)", "中国(CHINESE)" -> "Chinese";
@@ -100,20 +101,46 @@ public final class PersonnelCodeNormalizeUtils {
 
     public static List<String> dutyStatusAliases(String status) {
         return switch (status) {
-            case "ON_DUTY" -> List.of("ON_DUTY", "ON DUTY", "当班", "在岗", "在岗(ONDUTY)", "在岗 (ONDUTY)");
+            case "ON_DUTY", "ON_DUTY_DAY" -> List.of("ON_DUTY_DAY", "ON DUTY DAY", "在岗（白班）", "在岗(白班)", "白班",
+                    "ON_DUTY", "ON DUTY", "当班", "在岗", "在岗(ONDUTY)", "在岗 (ONDUTY)");
+            case "ON_DUTY_NIGHT" -> List.of("ON_DUTY_NIGHT", "ON DUTY NIGHT", "在岗（夜班）", "在岗(夜班)", "夜班");
             case "ON_LEAVE" -> List.of("ON_LEAVE", "ON LEAVE", "ON_VACATION", "ON VACATION", "VACATION", "休假", "休假中", "休假(ONLEAVE)", "休假 (ONLEAVE)");
-            default -> java.util.stream.Stream.concat(dutyStatusAliases("ON_DUTY").stream(), dutyStatusAliases("ON_LEAVE").stream()).toList();
+            case "ON_HOLD" -> List.of("ON_HOLD", "ON HOLD", "待命", "STANDBY");
+            default -> java.util.stream.Stream.of("ON_DUTY_DAY", "ON_DUTY_NIGHT", "ON_LEAVE")
+                    .flatMap(code -> dutyStatusAliases(code).stream()).toList();
         };
     }
 
     public static String normalizeDutyStatus(String value) {
         String status = StrUtil.blankToDefault(StrUtil.trim(value), "").toUpperCase(Locale.ROOT);
-        for (String canonical : List.of("ON_DUTY", "ON_LEAVE")) {
+        for (String canonical : List.of("ON_DUTY_DAY", "ON_DUTY_NIGHT", "ON_LEAVE", "ON_HOLD")) {
             if (dutyStatusAliases(canonical).contains(status)) {
                 return canonical;
             }
         }
-        return "STANDBY";
+        return "ON_HOLD";
+    }
+
+    public static String normalizePhoneNo(String value) {
+        String phone = value == null ? "" : value.replaceAll("[\\s\\p{Z}\\p{Pd}]+", "").replaceFirst("\\.0$", "");
+        if (phone.startsWith("00")) {
+            phone = "+" + phone.substring(2);
+        } else if (phone.matches("227[0-9]{8}")) {
+            phone = "+" + phone;
+        } else if (phone.matches("[0-9]{7,15}")) {
+            phone = "+227" + phone;
+        }
+        if (!phone.matches("\\+[0-9]{7,15}")) {
+            throw exception(EMPLOYEE_PHONE_FORMAT_INVALID);
+        }
+        return phone;
+    }
+
+    public static String normalizeCompany(String value) {
+        String company = StrUtil.trimToNull(value);
+        return company != null && ("CPDGE".equalsIgnoreCase(company)
+                || "CPTDC(北京富鼎)".equalsIgnoreCase(Normalizer.normalize(company, Normalizer.Form.NFKC)))
+                ? "CPTDC" : company;
     }
 
     public static String normalizeNationalityBucket(String value) {

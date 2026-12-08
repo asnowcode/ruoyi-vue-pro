@@ -23,12 +23,53 @@ public class PersonnelAccessGuard {
     private PermissionCommonApi permissionApi;
     @Resource
     private PersonnelEmployeeMapper employeeMapper;
+    @Resource
+    private PersonnelScopeResolver scopeResolver;
+
+    public void assertCanWriteEmployee(Long deptId, String plant, String area, String personnelType) {
+        if (!scopeResolver.resolve().canWrite(deptId, plant, area, personnelType)) {
+            throw exception(EMPLOYEE_WRITE_OUT_OF_SCOPE);
+        }
+    }
+
+    public void assertCanExport() {
+        PersonnelScope scope = scopeResolver.resolve();
+        if (scope.supervisorDeny()) {
+            throw exception(EMPLOYEE_SUPERVISOR_EXPORT_DENIED);
+        }
+        if (!scope.canExport()) {
+            throw exception(EMPLOYEE_WRITE_ACCESS_DENIED);
+        }
+    }
+
+    public void assertCanInitiateTransfer(Long deptId, String sourcePlant, String sourceArea, String personnelType) {
+        assertTransferScope(deptId, sourcePlant, sourceArea, personnelType);
+    }
+
+    public void assertCanHandleTransfer(Long deptId, String targetPlant, String targetArea, String personnelType) {
+        assertTransferScope(deptId, targetPlant, targetArea, personnelType);
+    }
+
+    public void assertCanForceCancel() {
+        PersonnelScope scope = scopeResolver.resolve();
+        if (!scope.admin() || scope.supervisorDeny()) {
+            throw exception(TRANSFER_ACCESS_DENIED);
+        }
+    }
+
+    private void assertTransferScope(Long deptId, String plant, String area, String personnelType) {
+        if (!scopeResolver.resolve().canWrite(deptId, plant, area, personnelType)) {
+            throw exception(TRANSFER_ACCESS_DENIED);
+        }
+    }
 
     public void assertCanImport(boolean commit) {
         assertPermission("personnel:employee:import");
-        assertPermission("personnel:employee:query-sensitive");
-        if (commit && !Boolean.TRUE.equals(scope().getAll())
-                && !permissionApi.hasAnyRoles(loginUserId(), "personnel_hr")) {
+    }
+
+    private void assertWriteEnabled() {
+        PersonnelScope scope = scopeResolver.resolve();
+        if (scope.supervisorDeny() || scope.writeScope().isEmpty()) {
             throw exception(EMPLOYEE_WRITE_ACCESS_DENIED);
         }
     }
@@ -84,6 +125,7 @@ public class PersonnelAccessGuard {
     }
 
     public void assertDepartmentScope(Long deptId, DeptDataPermissionRespDTO scope) {
+        assertWriteEnabled();
         if (scope == null || !Boolean.TRUE.equals(scope.getAll())
                 && (deptId == null || scope.getDeptIds() == null || !scope.getDeptIds().contains(deptId))) {
             throw exception(EMPLOYEE_WRITE_ACCESS_DENIED);
@@ -91,6 +133,7 @@ public class PersonnelAccessGuard {
     }
 
     private void assertEffectiveScope() {
+        assertWriteEnabled();
         DeptDataPermissionRespDTO scope = scope();
         if (!Boolean.TRUE.equals(scope.getAll()) && !Boolean.TRUE.equals(scope.getSelf())
                 && (scope.getDeptIds() == null || scope.getDeptIds().isEmpty())) {
@@ -107,6 +150,11 @@ public class PersonnelAccessGuard {
     }
 
     public void assertPermission(String permission) {
+        if (permission.contains(":export")) {
+            assertCanExport();
+        } else {
+            assertWriteEnabled();
+        }
         if (!permissionApi.hasAnyPermissions(loginUserId(), permission)) {
             throw exception(EMPLOYEE_WRITE_ACCESS_DENIED);
         }

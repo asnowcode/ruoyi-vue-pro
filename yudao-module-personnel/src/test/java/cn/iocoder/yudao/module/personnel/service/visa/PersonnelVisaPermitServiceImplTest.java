@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.personnel.service.visa;
 
 import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelTestScopes;
 import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -72,11 +74,13 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
     @MockitoSpyBean private PersonnelEmployeeVisaPermitMapper permitMapper;
     @Resource private javax.sql.DataSource dataSource;
     @MockitoBean private PermissionCommonApi permissionApi;
+    @MockitoBean private PersonnelScopeResolver scopeResolver;
     @MockitoBean private AdminUserApi adminUserApi;
     @MockitoBean private NotifyMessageSendApi notifyApi;
 
     @BeforeEach
     void setUp() {
+        when(scopeResolver.resolve()).thenAnswer(invocation -> PersonnelTestScopes.resolve(permissionApi));
         login();
         when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
         when(adminUserApi.getActiveUserIdsByRoleCode("personnel_hr")).thenReturn(Set.of(11L));
@@ -636,24 +640,26 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void readsHonorDataPermissionsAndScanIgnoresOnlyDataPermissions() {
+    void permitReadsAndScanRetainTenantFiltering() {
         PersonnelEmployeeDO employee = employee();
         insertPermit(employee.getId(), 7, true);
         when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setDeptIds(Set.of(99L)).setSelf(false));
         login();
-        assertTrue(service.getVisaPermitListByEmployee(employee.getId()).isEmpty());
-        assertEquals(0L, service.getVisaPermitPage(new PersonnelVisaPermitPageReqVO()).getTotal());
+        assertEquals(1, service.getVisaPermitListByEmployee(employee.getId()).size());
+        assertEquals(1L, service.getVisaPermitPage(new PersonnelVisaPermitPageReqVO()).getTotal());
         assertEquals(1, service.scanAndNotifyExpiringPermits().sentOk());
         assertCode(EMPLOYEE_WRITE_ACCESS_DENIED.getCode(), () -> service.createVisaPermit(request(employee.getId(), "ENTRY_VISA", 20, false)));
     }
 
     @Test
-    void siteManagerCanEditOnlyOwnedEmployeesAndEmployeeLinkCannotChange() {
+    void departmentScopeGuardsPermitWritesAndEmployeeLinkCannotChange() {
         PersonnelEmployeeDO owned = employee();
         owned.setSiteManagerUserId(7L);
         employeeMapper.updateById(owned);
         PersonnelEmployeeDO other = employee();
-        when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setSelf(true).setDeptIds(Set.of()));
+        other.setDeptId(99L);
+        employeeMapper.updateById(other);
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setSelf(true).setDeptIds(Set.of(12L)));
         login();
         PersonnelVisaPermitSaveReqVO req = request(owned.getId(), "WORK_PERMIT", 30, false);
         Long id = service.createVisaPermit(req);
@@ -810,9 +816,9 @@ class PersonnelVisaPermitServiceImplTest extends BaseDbUnitTest {
 
         @Bean
         @Lazy(false)
-        DataPermissionRuleHandler permissionHandler(MybatisPlusInterceptor interceptor, PermissionCommonApi permissionApi) {
+        DataPermissionRuleHandler permissionHandler(MybatisPlusInterceptor interceptor, PersonnelScopeResolver scopeResolver) {
             DataPermissionRuleHandler handler = new DataPermissionRuleHandler(new DataPermissionRuleFactoryImpl(
-                    List.of(new PersonnelDataPermissionRule(permissionApi))));
+                    List.of(new PersonnelDataPermissionRule(scopeResolver))));
             MyBatisUtils.addInterceptor(interceptor, new DataPermissionInterceptor(handler), 0);
             return handler;
         }

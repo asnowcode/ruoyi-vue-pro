@@ -193,7 +193,7 @@ class PersonnelEmployeeMapperTest extends BaseDbUnitTest {
         target.setChineseName("测试甲");
         target.setArea("Sokor");
         target.setPlant("PLANT_1");
-        target.setDutyStatus("STANDBY");
+        target.setDutyStatus("ON_HOLD");
         target.setSiteManagerUserId(7L);
         employeeMapper.updateById(target);
         PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
@@ -204,11 +204,11 @@ class PersonnelEmployeeMapperTest extends BaseDbUnitTest {
         req.setName("测试");
         req.setKeyword("EMP");
         req.setEmploymentStatus("ACTIVE");
-        req.setDutyStatus("STANDBY");
+        req.setDutyStatus("ON_HOLD");
         req.setSiteManagerUserId(7L);
 
         assertEquals(1L, employeeMapper.selectEmployeePage(req, List.of(12L)).getTotal());
-        req.setDutyStatus("ON_DUTY");
+        req.setDutyStatus("ON_DUTY_DAY");
         assertEquals(0L, employeeMapper.selectEmployeePage(req, List.of(12L)).getTotal());
     }
 

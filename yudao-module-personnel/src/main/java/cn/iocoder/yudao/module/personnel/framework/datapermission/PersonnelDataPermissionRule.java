@@ -1,100 +1,66 @@
 package cn.iocoder.yudao.module.personnel.framework.datapermission;
 
-import cn.hutool.core.collection.CollUtil;
-import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
-import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
-import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.datapermission.core.rule.DataPermissionRule;
 import cn.iocoder.yudao.framework.mybatis.core.util.MyBatisUtils;
-import cn.iocoder.yudao.framework.security.core.LoginUser;
-import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
-import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelScope;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
 import lombok.RequiredArgsConstructor;
 import net.sf.jsqlparser.expression.Alias;
 import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.LongValue;
+import net.sf.jsqlparser.expression.StringValue;
 import net.sf.jsqlparser.expression.operators.conditional.AndExpression;
 import net.sf.jsqlparser.expression.operators.conditional.OrExpression;
 import net.sf.jsqlparser.expression.operators.relational.EqualsTo;
-import net.sf.jsqlparser.expression.operators.relational.ExistsExpression;
 import net.sf.jsqlparser.expression.operators.relational.InExpression;
 import net.sf.jsqlparser.expression.operators.relational.ParenthesedExpressionList;
-import net.sf.jsqlparser.schema.Table;
-import net.sf.jsqlparser.statement.select.ParenthesedSelect;
-import net.sf.jsqlparser.statement.select.PlainSelect;
 
-import java.util.Objects;
 import java.util.Set;
 
 @RequiredArgsConstructor
 public class PersonnelDataPermissionRule implements DataPermissionRule {
 
     private static final String EMPLOYEE_TABLE = "personnel_employee";
-    private static final Set<String> TABLE_NAMES = Set.of(EMPLOYEE_TABLE,
-            "personnel_employee_cn_profile", "personnel_employee_visa_permit");
-    private static final String CONTEXT_KEY = PersonnelDataPermissionRule.class.getSimpleName();
-    private static final Alias PARENT_ALIAS = new Alias("_dp_pe");
-
-    private final PermissionCommonApi permissionApi;
+    private final PersonnelScopeResolver scopeResolver;
 
     @Override
     public Set<String> getTableNames() {
-        return TABLE_NAMES;
+        return Set.of(EMPLOYEE_TABLE);
     }
 
     @Override
     public Expression getExpression(String tableName, Alias tableAlias) {
-        LoginUser user = SecurityFrameworkUtils.getLoginUser();
-        if (user == null || !Objects.equals(user.getUserType(), UserTypeEnum.ADMIN.getValue())) {
-            return null;
-        }
-        DeptDataPermissionRespDTO scope = user.getContext(CONTEXT_KEY, DeptDataPermissionRespDTO.class);
-        if (scope == null) {
-            scope = permissionApi.getDeptDataPermission(user.getId());
-            if (scope != null) {
-                user.setContext(CONTEXT_KEY, scope);
+        Expression result = null;
+        for (PersonnelScope.Scope scope : scopeResolver.resolve().readScope()) {
+            Expression predicate = null;
+            if (!scope.deptIds().isEmpty()) {
+                predicate = new InExpression(MyBatisUtils.buildColumn(EMPLOYEE_TABLE, tableAlias, "dept_id"),
+                        new ParenthesedExpressionList<>(scope.deptIds().stream().sorted().map(LongValue::new).toList()));
             }
+            if (!scope.plants().isEmpty()) {
+                predicate = and(predicate, stringsIn(tableAlias, "plant", scope.plants()));
+            }
+            if (!scope.areas().isEmpty()) {
+                predicate = and(predicate, stringsIn(tableAlias, "area", scope.areas()));
+            }
+            if (scope.excludePureContractor()) {
+                predicate = and(predicate, stringsIn(tableAlias, "personnel_type", Set.of("OWN_DIRECT", "DEPT_MANAGED_CONTRACTOR")));
+            }
+            if (predicate == null) {
+                return null;
+            }
+            result = result == null ? predicate : new OrExpression(result, predicate);
         }
-        if (scope == null) {
-            return new EqualsTo(new LongValue(1), new LongValue(0));
-        }
-        if (Boolean.TRUE.equals(scope.getAll())) {
-            return null;
-        }
-        if (CollUtil.isEmpty(scope.getDeptIds()) && !Boolean.TRUE.equals(scope.getSelf())) {
-            return new EqualsTo(new LongValue(1), new LongValue(0));
-        }
-        if (EMPLOYEE_TABLE.equals(tableName)) {
-            return buildScope(tableAlias, scope, user.getId());
-        }
-        Expression where = new AndExpression(
-                new EqualsTo(MyBatisUtils.buildColumn(EMPLOYEE_TABLE, PARENT_ALIAS, "id"),
-                        MyBatisUtils.buildColumn(tableName, tableAlias, "employee_id")),
-                new EqualsTo(MyBatisUtils.buildColumn(EMPLOYEE_TABLE, PARENT_ALIAS, "deleted"), new LongValue(0)));
-        where = new AndExpression(where, buildScope(PARENT_ALIAS, scope, user.getId()));
-        Long tenantId = TenantContextHolder.getTenantId();
-        // The parent subquery must stay isolated whichever interceptor runs first.
-        if (!TenantContextHolder.isIgnore() && tenantId != null) {
-            where = new AndExpression(where, new EqualsTo(
-                    MyBatisUtils.buildColumn(EMPLOYEE_TABLE, PARENT_ALIAS, "tenant_id"), new LongValue(tenantId)));
-        }
-        PlainSelect select = new PlainSelect().addSelectItems(new LongValue(1))
-                .withFromItem(new Table(EMPLOYEE_TABLE).withAlias(PARENT_ALIAS)).withWhere(where);
-        return new ExistsExpression().withRightExpression(new ParenthesedSelect().withSelect(select));
+        return result == null ? new EqualsTo(new LongValue(1), new LongValue(0))
+                : new ParenthesedExpressionList<>(result);
     }
 
-    private Expression buildScope(Alias alias, DeptDataPermissionRespDTO scope, Long userId) {
-        Expression expression = new EqualsTo(MyBatisUtils.buildColumn(EMPLOYEE_TABLE, alias, "site_manager_user_id"),
-                new LongValue(userId));
-        if (CollUtil.isNotEmpty(scope.getDeptIds())) {
-            expression = new OrExpression(new InExpression(MyBatisUtils.buildColumn(EMPLOYEE_TABLE, alias, "dept_id"),
-                    new ParenthesedExpressionList<>(scope.getDeptIds().stream().map(LongValue::new).toList())), expression);
-        }
-        if (Boolean.TRUE.equals(scope.getSelf())) {
-            expression = new OrExpression(expression,
-                    new EqualsTo(MyBatisUtils.buildColumn(EMPLOYEE_TABLE, alias, "user_id"), new LongValue(userId)));
-        }
-        return new ParenthesedExpressionList<>(expression);
+    private Expression stringsIn(Alias alias, String column, Set<String> values) {
+        return new InExpression(MyBatisUtils.buildColumn(EMPLOYEE_TABLE, alias, column),
+                new ParenthesedExpressionList<>(values.stream().sorted().map(StringValue::new).toList()));
     }
 
+    private Expression and(Expression left, Expression right) {
+        return left == null ? right : new AndExpression(left, right);
+    }
 }

@@ -38,8 +38,8 @@ class PersonnelExcelAdapterTest {
     @Test
     void dutySpecificHeaderTakesPrecedenceOverLegacyStatus() {
         var adapter = new RosterGeneralExcelAdapter();
-        assertEquals("STANDBY", adapter.adapt(Map.of("Duty Status", "待命", "Status", "当班")).getDutyStatus());
-        assertEquals("ON_DUTY", adapter.adapt(Map.of("Duty Status", " ", "Status", "当班")).getDutyStatus());
+        assertEquals("ON_HOLD", adapter.adapt(Map.of("Duty Status", "待命", "Status", "当班")).getDutyStatus());
+        assertEquals("ON_DUTY_DAY", adapter.adapt(Map.of("Duty Status", " ", "Status", "当班")).getDutyStatus());
     }
 
     @Test

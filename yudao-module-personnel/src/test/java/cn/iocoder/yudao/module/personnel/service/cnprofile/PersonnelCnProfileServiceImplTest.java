@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.personnel.service.cnprofile;
 
 import cn.iocoder.yudao.framework.common.biz.system.dict.dto.DictDataRespDTO;
 import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelTestScopes;
 import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -71,10 +73,12 @@ class PersonnelCnProfileServiceImplTest extends BaseDbUnitTest {
     @Resource private PersonnelEmployeeMapper employeeMapper;
     @Resource private PersonnelEmployeeCnProfileMapper profileMapper;
     @MockitoBean private PermissionCommonApi permissionApi;
+    @MockitoBean private PersonnelScopeResolver scopeResolver;
     @MockitoBean private DictDataApi dictDataApi;
 
     @BeforeEach
     void setUp() {
+        when(scopeResolver.resolve()).thenAnswer(invocation -> PersonnelTestScopes.resolve(permissionApi));
         TenantContextHolder.setTenantId(1L);
         login();
         when(permissionApi.getDeptDataPermission(7L)).thenReturn(new DeptDataPermissionRespDTO().setAll(true));
@@ -219,11 +223,11 @@ class PersonnelCnProfileServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void profileAndReportReadsRespectDepartmentScopeAndTenant() throws Exception {
+    void profileReadsRetainTenantFilteringAndReportHonorsEmployeeScope() throws Exception {
         PersonnelEmployeeDO employee = employee(99L);
         service.saveCnProfile(request(employee.getId()));
         scope(Set.of(12L), false);
-        assertNull(service.getCnProfileByEmployee(employee.getId()));
+        assertNotNull(service.getCnProfileByEmployee(employee.getId()));
         assertReportRowCount(0);
         scope(Set.of(99L), false);
         assertNotNull(service.getCnProfileByEmployee(employee.getId()));
@@ -392,9 +396,9 @@ class PersonnelCnProfileServiceImplTest extends BaseDbUnitTest {
 
         @Bean
         @Lazy(false)
-        DataPermissionRuleHandler permissionHandler(MybatisPlusInterceptor interceptor, PermissionCommonApi permissionApi) {
+        DataPermissionRuleHandler permissionHandler(MybatisPlusInterceptor interceptor, PersonnelScopeResolver scopeResolver) {
             DataPermissionRuleHandler handler = new DataPermissionRuleHandler(new DataPermissionRuleFactoryImpl(
-                    List.of(new PersonnelDataPermissionRule(permissionApi))));
+                    List.of(new PersonnelDataPermissionRule(scopeResolver))));
             MyBatisUtils.addInterceptor(interceptor, new DataPermissionInterceptor(handler), 0);
             return handler;
         }
