@@ -4,9 +4,9 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.*;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
-import cn.iocoder.yudao.module.personnel.dal.dataobject.transfer.PersonnelTransferDO;
 import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMapper;
 import cn.iocoder.yudao.module.personnel.dal.mysql.transfer.PersonnelTransferMapper;
 import cn.iocoder.yudao.module.personnel.enums.EmploymentStatusEnum;
@@ -45,6 +45,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     @Resource private PersonnelEmployeeMapper employeeMapper;
     @Resource private PersonnelTransferMapper transferMapper;
     @Resource private PersonnelAccessGuard accessGuard;
+    @Resource private PersonnelScopeResolver scopeResolver;
     @Resource private AdminUserApi adminUserApi;
     @Resource private DeptApi deptApi;
     @Resource private PersonnelDictTopologyService topologyService;
@@ -322,13 +323,16 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             plantGroup.setTotalActiveCount(plantGroup.getTotalActiveCount() + stat.getTotalActiveCount());
         }
         result.setPlants(new ArrayList<>(plants.values()));
-        var ids = employeeMapper.selectList(query.select(PersonnelEmployeeDO::getId)).stream().map(PersonnelEmployeeDO::getId).toList();
-        if (!ids.isEmpty()) {
-            var pending = new LambdaQueryWrapper<PersonnelTransferDO>().in(PersonnelTransferDO::getEmployeeId, ids)
-                    .eq(PersonnelTransferDO::getStatus, "PENDING");
-            result.setPendingTransferCount(transferMapper.selectCount(pending));
-            result.setOverdueTransferCount(transferMapper.selectCount(pending.lt(PersonnelTransferDO::getCreateTime, clock.now().minusHours(48))));
-        }
+        // 计数按动迁矩阵可见性统计（转入目标片区的滞留单员工仍在源片区，不得按花名册过滤后的员工清单算），
+        // 并行于 scopedQuery 的员工子查询，须避开花名册数据权限规则的改写
+        var scope = scopeResolver.resolve();
+        var deptIds = departments(deptId);
+        DataPermissionUtils.executeIgnore(() -> {
+            result.setPendingTransferCount(transferMapper.selectScopedPendingCount(plant, area, deptIds,
+                    SecurityFrameworkUtils.getLoginUserId(), scope, null));
+            result.setOverdueTransferCount(transferMapper.selectScopedPendingCount(plant, area, deptIds,
+                    SecurityFrameworkUtils.getLoginUserId(), scope, clock.now().minusHours(48)));
+        });
         return result;
     }
 

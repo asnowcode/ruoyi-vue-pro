@@ -181,11 +181,14 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
     @Test
     void summaryPlantFilterCountsTransfersTargetingThatPlant() {
         var employee = insert("E1");
-        employee.setArea("Niamey"); employeeMapper.updateById(employee); // source 侧无厂区
-        var row = pending(employee);
-        row.setSourceArea("Niamey"); row.setSourcePlant(null);
-        row.setTargetArea("Koulele"); row.setTargetPlant("PLANT_2");
-        transferMapper.updateById(row);
+        var row = new cn.iocoder.yudao.module.personnel.dal.dataobject.transfer.PersonnelTransferDO();
+        row.setBatchNo("B1"); row.setEmployeeId(employee.getId()); row.setEmployeeNo(employee.getEmployeeNo());
+        row.setEmployeeName(employee.getEnglishName());
+        row.setSourceArea("Niamey"); row.setSourceWorkLocation("Office"); // source 侧无厂区
+        row.setTargetArea("Koulele"); row.setTargetPlant("PLANT_2"); row.setTargetWorkLocation("Koulele-CPF");
+        row.setReason("Rotation"); row.setStatus("PENDING");
+        row.setInitiatorUserId(8L); row.setCreateTime(clock.now().minusHours(49));
+        transferMapper.insert(row);
         scope(true, Set.of(), Set.of(), false);
         assertEquals(1, service.getSummary(null, "PLANT_2", null).getPendingTransferCount());
         assertEquals(0, service.getSummary(null, "PLANT_1", null).getPendingTransferCount());

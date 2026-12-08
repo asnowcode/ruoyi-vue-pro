@@ -91,6 +91,25 @@ public interface PersonnelTransferMapper extends BaseMapperX<PersonnelTransferDO
                 .orderByDesc(PersonnelTransferDO::getId));
     }
 
+    /**
+     * /summary 的待确认/滞留计数：与动迁分页同一可见性规则（tab 无限制），片区/厂区过滤同时匹配
+     * source 或 target（转入目标片区的单据员工仍在源片区，不能只按员工现属地统计），
+     * deptId 过滤约束动迁涉及员工的部门子树。只读角色按 scopedQuery 得 0。
+     */
+    default Long selectScopedPendingCount(String plant, String area, Collection<Long> deptIds,
+            Long userId, PersonnelScope scope, java.time.LocalDateTime overdueCutoff) {
+        var query = scopedQuery(null, "PENDING", area, userId, scope)
+                .and(plant != null, q -> q.eq(PersonnelTransferDO::getSourcePlant, plant)
+                        .or().eq(PersonnelTransferDO::getTargetPlant, plant));
+        if (deptIds != null) {
+            query.apply(employeeDeptSql(deptIds));
+        }
+        if (overdueCutoff != null) {
+            query.lt(PersonnelTransferDO::getCreateTime, overdueCutoff);
+        }
+        return selectCount(query);
+    }
+
     private static String employeeScopeSql(PersonnelScope.Scope scope) {
         var sql = new StringBuilder("employee_id IN (SELECT id FROM personnel_employee WHERE deleted = 0");
         if (!scope.deptIds().isEmpty()) {
@@ -101,5 +120,10 @@ public interface PersonnelTransferMapper extends BaseMapperX<PersonnelTransferDO
             sql.append(" AND personnel_type IN ('OWN_DIRECT','DEPT_MANAGED_CONTRACTOR')");
         }
         return sql.append(")").toString();
+    }
+
+    private static String employeeDeptSql(Collection<Long> deptIds) {
+        return "employee_id IN (SELECT id FROM personnel_employee WHERE deleted = 0 AND dept_id IN ("
+                + deptIds.stream().map(String::valueOf).collect(Collectors.joining(",")) + "))";
     }
 }
