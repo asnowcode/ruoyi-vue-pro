@@ -427,12 +427,44 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         for (int i = 1; i <= 3; i++) {
             var r = row("E" + i); r.set(15, "Goumeri-CPF"); rows.add(r);
         }
-        var preview = importService.previewImport(file(rows));
+        var workbook = file(rows);
+        var preview = importService.previewImport(workbook);
         assertTrue(preview.isValid(), preview.getErrors().toString());
         assertEquals(3, preview.getCreateCount());
         verify(configApi, times(1)).getConfigValueByKey(AREAS_KEY);
         verify(configApi, times(1)).getConfigValueByKey(POSITIONS_KEY);
         verify(deptApi, times(1)).getChildDeptList(50101L);
+        verify(deptApi, never()).getChildDeptList(50102L);
+        verify(deptApi, never()).getDept(anyLong());
+        verify(deptApi, never()).validateDeptList(any());
+
+        clearInvocations(configApi, deptApi);
+        var commit = importService.commitImport(workbook, preview.getFileSha256());
+        assertEquals(3, commit.getCreatedCount());
+        verify(configApi, times(1)).getConfigValueByKey(AREAS_KEY);
+        verify(configApi, times(1)).getConfigValueByKey(POSITIONS_KEY);
+        verify(deptApi, times(1)).getChildDeptList(50101L);
+        verify(deptApi, never()).getChildDeptList(50102L);
+        verify(deptApi, never()).getDept(anyLong());
+        verify(deptApi, never()).validateDeptList(any());
+    }
+
+    @Test
+    void importRejectsDisabledDepartmentInSnapshot() throws Exception {
+        wireRealSeedTopology();
+        var disabled = List.of(
+                dept(50102L, "生产部", 50101L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(50103L, "管道部", 50101L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.DISABLE.getStatus()),
+                dept(50107L, "管理层", 50102L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(50108L, "运行路", 50102L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(50109L, "维护路", 50102L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(50110L, "电站路", 50102L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(50111L, "工程师路", 50102L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()));
+        when(deptApi.getChildDeptList(50101L)).thenReturn(disabled);
+        var r = row("E1"); r.set(15, "Goumeri-CPF");
+        var preview = importService.previewImport(file(List.of(r)));
+        assertFalse(preview.isValid());
+        assertEquals("IMPORT_ROW_INVALID", preview.getErrors().getFirst().getCode());
     }
 
     @Test
