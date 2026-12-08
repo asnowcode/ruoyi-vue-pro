@@ -63,11 +63,6 @@ public final class PersonnelCodeNormalizeUtils {
                 .filter(value -> value.equalsIgnoreCase(area)).findFirst().orElse(area));
     }
 
-    public static String derivePlant(String area, String plant, java.util.Map<String, ?> areaPlants) {
-        String mapped = StrUtil.isBlank(area) ? null : (String) areaPlants.get(area.trim());
-        return StrUtil.isNotBlank(mapped) ? mapped : StrUtil.trimToNull(plant);
-    }
-
     public static String resolvePlant(String value, List<DictDataRespDTO> plants) {
         String plant = StrUtil.trimToNull(value);
         if (plant == null) {
