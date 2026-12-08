@@ -51,6 +51,22 @@ public class ConfigServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testCreateAndUpdateLongTopologyValue() {
+        ConfigSaveReqVO request = new ConfigSaveReqVO().setCategory("personnel").setName("Position topology")
+                .setKey("personnel.topology.position-sections-json").setVisible(true).setValue("x".repeat(11227));
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            assertTrue(factory.getValidator().validate(request).isEmpty());
+            request.setId(configService.createConfig(request));
+            assertEquals(request.getValue(), configMapper.selectById(request.getId()).getValue());
+            request.setValue("y".repeat(11227));
+            configService.updateConfig(request);
+            assertEquals(request.getValue(), configMapper.selectById(request.getId()).getValue());
+            request.setValue("x".repeat(65536));
+            assertFalse(factory.getValidator().validateProperty(request, "value").isEmpty());
+        }
+    }
+
+    @Test
     public void testUpdateConfig_success() {
         // mock 数据
         ConfigDO dbConfig = randomConfigDO();
