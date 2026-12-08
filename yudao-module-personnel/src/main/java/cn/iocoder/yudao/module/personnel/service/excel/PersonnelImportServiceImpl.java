@@ -246,6 +246,9 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     BeanUtil.copyProperties(old, merged);
                     BeanUtil.copyProperties(employee, merged, CopyOptions.create().ignoreNullValue());
                     merged.setPlant(employee.getPlant());
+                    // Clear inherited audit fields so DefaultDBFieldHandler.updateFill advances them.
+                    merged.setUpdater(null);
+                    merged.setUpdateTime(null);
                     row.setEmployee(merged);
                     row.setExisting(true);
                     result.setUpdateCount(result.getUpdateCount() + 1);

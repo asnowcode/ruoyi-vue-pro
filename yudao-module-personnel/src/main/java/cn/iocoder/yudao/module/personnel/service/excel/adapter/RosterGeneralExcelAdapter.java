@@ -60,7 +60,7 @@ public class RosterGeneralExcelAdapter {
         employee.setNationality(PersonnelCodeNormalizeUtils.normalizeNationality(
                 get(normalized, "Nationality", "*Nationality", "国籍", "*国籍")));
         employee.setArea(get(normalized, AREA_HEADERS));
-        employee.setPersonnelType(get(normalized, "Personnel Type", "人员类别"));
+        employee.setPersonnelType(PersonnelCodeNormalizeUtils.normalizePersonnelType(get(normalized, "Personnel Type", "人员类别")));
         employee.setPosition(get(normalized, "Position", "岗位", "岗位 / 职位", "职位"));
         if (hasNormalizedHeader(normalized, DUTY_HEADERS)) {
             String raw = get(normalized, DUTY_HEADERS);

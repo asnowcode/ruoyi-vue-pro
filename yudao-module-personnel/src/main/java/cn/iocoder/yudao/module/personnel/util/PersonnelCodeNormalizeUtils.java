@@ -138,6 +138,23 @@ public final class PersonnelCodeNormalizeUtils {
                 ? "CPTDC" : company;
     }
 
+    public static String normalizePersonnelType(String value) {
+        String type = StrUtil.trimToNull(value);
+        if (type == null) {
+            return null;
+        }
+        String folded = Normalizer.normalize(type, Normalizer.Form.NFKC)
+                .replaceAll("[\\s\\p{Z}]+", " ")
+                .replaceAll("\\s*/\\s*", "/")
+                .toUpperCase(Locale.ROOT);
+        return switch (folded) {
+            case "OWN_DIRECT", "OWN DIRECT", "自有/直编", "自有直编", "自有直管", "自有/直管" -> "OWN_DIRECT";
+            case "DEPT_MANAGED_CONTRACTOR", "DEPT MANAGED CONTRACTOR", "部门直管承包商" -> "DEPT_MANAGED_CONTRACTOR";
+            case "PURE_CONTRACTOR", "PURE CONTRACTOR", "纯承包商/属地管理", "纯承包商" -> "PURE_CONTRACTOR";
+            default -> type;
+        };
+    }
+
     public static String normalizeNationalityBucket(String value) {
         String nationality = normalizeNationality(value);
         if (nationality == null) {

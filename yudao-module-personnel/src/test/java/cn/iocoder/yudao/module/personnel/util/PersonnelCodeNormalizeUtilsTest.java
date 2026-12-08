@@ -116,6 +116,15 @@ class PersonnelCodeNormalizeUtilsTest {
         assertEquals(expected, PersonnelCodeNormalizeUtils.normalizeCompany(input));
     }
 
+    @ParameterizedTest
+    @CsvSource({"自有/直编,OWN_DIRECT", "自有／直编,OWN_DIRECT", "自有直管,OWN_DIRECT", " own_direct ,OWN_DIRECT",
+            "部门直管承包商,DEPT_MANAGED_CONTRACTOR", "dept_managed_contractor,DEPT_MANAGED_CONTRACTOR",
+            "纯承包商/属地管理,PURE_CONTRACTOR", "纯承包商,PURE_CONTRACTOR", "pure_contractor,PURE_CONTRACTOR",
+            "UNKNOWN,UNKNOWN"})
+    void normalizesPersonnelTypes(String input, String expected) {
+        assertEquals(expected, PersonnelCodeNormalizeUtils.normalizePersonnelType(input));
+    }
+
     @Test
     void extractsFullBirthDateFromNormalizedEighteenDigitId() {
         assertEquals(LocalDate.of(1949, 12, 31),

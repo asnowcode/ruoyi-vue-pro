@@ -86,7 +86,17 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
                 assertNoPending(old.getId());
             }
             employeeMapper.update(update, new LambdaUpdateWrapper<PersonnelEmployeeDO>()
-                    .eq(PersonnelEmployeeDO::getId, old.getId()).set(update.getPlant() == null, PersonnelEmployeeDO::getPlant, null));
+                    .eq(PersonnelEmployeeDO::getId, old.getId())
+                    .set(update.getPostId() == null, PersonnelEmployeeDO::getPostId, null)
+                    .set(update.getChineseName() == null, PersonnelEmployeeDO::getChineseName, null)
+                    .set(update.getBloodType() == null, PersonnelEmployeeDO::getBloodType, null)
+                    .set(update.getPassportEndDate() == null, PersonnelEmployeeDO::getPassportEndDate, null)
+                    .set(update.getPlant() == null, PersonnelEmployeeDO::getPlant, null)
+                    .set(update.getContractNo() == null, PersonnelEmployeeDO::getContractNo, null)
+                    .set(update.getSiteManager() == null, PersonnelEmployeeDO::getSiteManager, null)
+                    .set(update.getShiftArrivalDate() == null, PersonnelEmployeeDO::getShiftArrivalDate, null)
+                    .set(update.getVacationDate() == null, PersonnelEmployeeDO::getVacationDate, null)
+                    .set(update.getRemarks() == null, PersonnelEmployeeDO::getRemarks, null));
         });
     }
 
@@ -102,7 +112,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             if (employee.getUserId() != null) {
                 adminUserApi.disableUserAndRevokeTokens(employee.getUserId());
             }
-            employeeMapper.update(null, new LambdaUpdateWrapper<PersonnelEmployeeDO>()
+            employeeMapper.update(new PersonnelEmployeeDO(), new LambdaUpdateWrapper<PersonnelEmployeeDO>()
                     .eq(PersonnelEmployeeDO::getId, id).set(PersonnelEmployeeDO::getEmploymentStatus, "DEMOBILIZED"));
         });
     }
@@ -116,7 +126,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         DataPermissionUtils.executeIgnore(() -> {
             lockEmployee(id);
             assertNoPending(id);
-            employeeMapper.update(null, new LambdaUpdateWrapper<PersonnelEmployeeDO>()
+            employeeMapper.update(new PersonnelEmployeeDO(), new LambdaUpdateWrapper<PersonnelEmployeeDO>()
                     .eq(PersonnelEmployeeDO::getId, id).set(PersonnelEmployeeDO::getEmploymentStatus, "ACTIVE"));
         });
     }
