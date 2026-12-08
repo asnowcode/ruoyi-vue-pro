@@ -62,6 +62,7 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
         assertEquals(50109L, service.resolvePositionSection(50102L, "Supervisor", null));
         assertEquals(50108L, service.resolvePositionSection(50102L, "Supervisor", 50108L));
         assertThrows(ServiceException.class, () -> service.resolvePositionSection(50102L, "Supervisor", 50110L));
+        assertEquals(50110L, service.resolvePositionSection(50102L, "Electrical Technician", 50110L));
         assertThrows(ServiceException.class, () -> service.resolvePositionSection(50102L, "Unknown", null));
         assertEquals(50103L, service.resolvePositionSection(50103L, "Free text", null));
         assertEquals(new PersonnelDictTopologyService.VacationRules(2, 35, 7), service.getVacationRules());
@@ -79,6 +80,16 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
         assertEquals(new PersonnelDictTopologyService.VacationRules(2, 35, 7), service.getVacationRules());
         assertThrows(IllegalStateException.class, service::getVacationRules);
         assertThrows(IllegalStateException.class, service::getVacationRules);
+    }
+
+    @Test
+    void adminCanSplitSupervisorAndChangePositionCountWithoutCodeChange() {
+        when(deptApi.getChildDeptList(50102L)).thenReturn(List.of(section(50108L, "运行路"), section(50109L, "维护路")));
+        when(configApi.getConfigValueByKey(POSITIONS_KEY)).thenReturn("""
+                [{"positionName":"Supervisor","deptId":50102,"defaultSectionDeptId":50108,"allowedSectionDeptIds":[50108]},
+                 {"positionName":"Maintenance Supervisor","deptId":50102,"defaultSectionDeptId":50109,"allowedSectionDeptIds":[50109]}]""");
+        assertEquals(2, service.getPositions().size());
+        assertEquals(50108L, service.resolvePositionSection(50102L, "Supervisor", null));
     }
 
     private DeptRespDTO section(Long id, String name) {

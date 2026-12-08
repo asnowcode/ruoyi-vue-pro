@@ -102,10 +102,10 @@ public final class PersonnelCodeNormalizeUtils {
     public static List<String> dutyStatusAliases(String status) {
         return switch (status) {
             case "ON_DUTY", "ON_DUTY_DAY" -> List.of("ON_DUTY_DAY", "ON DUTY DAY", "在岗（白班）", "在岗(白班)", "白班",
-                    "ON_DUTY", "ON DUTY", "当班", "在岗", "在岗(ONDUTY)", "在岗 (ONDUTY)");
-            case "ON_DUTY_NIGHT" -> List.of("ON_DUTY_NIGHT", "ON DUTY NIGHT", "在岗（夜班）", "在岗(夜班)", "夜班");
-            case "ON_LEAVE" -> List.of("ON_LEAVE", "ON LEAVE", "ON_VACATION", "ON VACATION", "VACATION", "休假", "休假中", "休假(ONLEAVE)", "休假 (ONLEAVE)");
-            case "ON_HOLD" -> List.of("ON_HOLD", "ON HOLD", "待命", "STANDBY");
+                    "ON_DUTY", "ON DUTY", "当班", "在岗", "在岗(ONDUTY)", "在岗 (ONDUTY)", "在岗（白班）(ON DUTY - DAY)");
+            case "ON_DUTY_NIGHT" -> List.of("ON_DUTY_NIGHT", "ON DUTY NIGHT", "在岗（夜班）", "在岗(夜班)", "夜班", "在岗（夜班）(ON DUTY - NIGHT)");
+            case "ON_LEAVE" -> List.of("ON_LEAVE", "ON LEAVE", "ON_VACATION", "ON VACATION", "VACATION", "休假", "休假中", "休假(ONLEAVE)", "休假 (ONLEAVE)", "休假 (ON LEAVE)");
+            case "ON_HOLD" -> List.of("ON_HOLD", "ON HOLD", "待命", "STANDBY", "待命 (ON HOLD)");
             default -> java.util.stream.Stream.of("ON_DUTY_DAY", "ON_DUTY_NIGHT", "ON_LEAVE")
                     .flatMap(code -> dutyStatusAliases(code).stream()).toList();
         };

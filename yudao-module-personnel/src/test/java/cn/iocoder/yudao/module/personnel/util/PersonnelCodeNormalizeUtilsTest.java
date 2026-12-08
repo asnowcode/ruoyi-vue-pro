@@ -71,7 +71,9 @@ class PersonnelCodeNormalizeUtilsTest {
             "ON_DUTY_DAY,ON_DUTY_DAY", "白班,ON_DUTY_DAY", "on duty night,ON_DUTY_NIGHT", "在岗（夜班）,ON_DUTY_NIGHT",
             "ON_HOLD,ON_HOLD", "ON_LEAVE,ON_LEAVE", "on_leave,ON_LEAVE", " on leave ,ON_LEAVE", "休假,ON_LEAVE", "休假中,ON_LEAVE",
             "On Vacation,ON_LEAVE", "Vacation,ON_LEAVE", "on_vacation,ON_LEAVE",
-            "STANDBY,ON_HOLD", " standby ,ON_HOLD", "待命,ON_HOLD", " Custom status ,ON_HOLD"})
+            "STANDBY,ON_HOLD", " standby ,ON_HOLD", "待命,ON_HOLD", " Custom status ,ON_HOLD",
+            "在岗（白班）(On Duty - Day),ON_DUTY_DAY", "在岗（夜班）(On Duty - Night),ON_DUTY_NIGHT",
+            "休假 (On Leave),ON_LEAVE", "待命 (On Hold),ON_HOLD"})
     void normalizesFourDutyStates(String raw, String expected) {
         assertEquals(expected, PersonnelCodeNormalizeUtils.normalizeDutyStatus(raw));
     }

@@ -63,18 +63,9 @@ public class PersonnelDictTopologyServiceImpl implements PersonnelDictTopologySe
                     && sections.containsAll(position.allowedSectionDeptIds())
                     && position.allowedSectionDeptIds().contains(position.defaultSectionDeptId())
                     && new HashSet<>(position.allowedSectionDeptIds()).size() == position.allowedSectionDeptIds().size(), POSITIONS_KEY);
-            if ("Supervisor".equals(position.positionName())) {
-                Set<Long> allowed = children.stream().filter(dept -> sections.contains(dept.getId()))
-                        .filter(dept -> "运行路".equals(dept.getName()) || "维护路".equals(dept.getName()))
-                        .map(DeptRespDTO::getId).collect(Collectors.toSet());
-                require(allowed.size() == 2 && allowed.equals(new HashSet<>(position.allowedSectionDeptIds()))
-                        && children.stream().anyMatch(dept -> position.defaultSectionDeptId().equals(dept.getId())
-                        && "维护路".equals(dept.getName())), POSITIONS_KEY);
-            } else {
-                require(position.allowedSectionDeptIds().size() == 1, POSITIONS_KEY);
-            }
         }
-        require(positions.size() == 94 && names.contains("Supervisor"), POSITIONS_KEY);
+        // Section sets are admin-editable config (design G2), so no fixed count or per-position rule here.
+        require(!positions.isEmpty(), POSITIONS_KEY);
         return positions;
     }
 
