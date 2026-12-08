@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.personnel.dal.mysql.transfer;
 
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
@@ -36,8 +37,8 @@ public interface PersonnelTransferMapper extends BaseMapperX<PersonnelTransferDO
     default LambdaQueryWrapperX<PersonnelTransferDO> scopedQuery(String tab, String status, String area,
             Long userId, PersonnelScope scope) {
         var query = new LambdaQueryWrapperX<PersonnelTransferDO>()
-                .eqIfPresent(PersonnelTransferDO::getStatus, status)
-                .and(area != null, q -> q.eq(PersonnelTransferDO::getSourceArea, area)
+                .eq(StrUtil.isNotBlank(status), PersonnelTransferDO::getStatus, status)
+                .and(StrUtil.isNotBlank(area), q -> q.eq(PersonnelTransferDO::getSourceArea, area)
                         .or().eq(PersonnelTransferDO::getTargetArea, area));
         if (!scope.admin() || scope.supervisorDeny()) {
             query.and(q -> {
@@ -99,7 +100,7 @@ public interface PersonnelTransferMapper extends BaseMapperX<PersonnelTransferDO
     default Long selectScopedPendingCount(String plant, String area, Collection<Long> deptIds,
             Long userId, PersonnelScope scope, java.time.LocalDateTime overdueCutoff) {
         var query = scopedQuery(null, "PENDING", area, userId, scope)
-                .and(plant != null, q -> q.eq(PersonnelTransferDO::getSourcePlant, plant)
+                .and(StrUtil.isNotBlank(plant), q -> q.eq(PersonnelTransferDO::getSourcePlant, plant)
                         .or().eq(PersonnelTransferDO::getTargetPlant, plant));
         if (deptIds != null) {
             query.apply(employeeDeptSql(deptIds));
