@@ -123,4 +123,28 @@ class PersonnelDailyArchiveJobTest extends PersonnelV2TestSupport {
         assertEquals("", nonSectionRow.getDepartmentName()); assertNull(nonSectionRow.getSectionName());
         assertEquals("生产部", sectionRow.getDepartmentName()); assertNull(sectionRow.getSectionName());
     }
+
+    @Test
+    void overlappingRunHittingUniqueIndexReturnsAlreadyArchivedWithoutPartialRows() {
+        // R2-E: concurrent manual + scheduled runs both pass countByArchiveDate == 0;
+        // the losing insertBatch hits uk_pda_date_employee and must roll back cleanly and return ALREADY_ARCHIVED.
+        var first = insert("E1"); var second = insert("E2");
+        service.demobilizeEmployee(first.getId());
+        when(clock.now()).thenReturn(TODAY.atTime(21, 0));
+        assertEquals("ARCHIVED:1", job.execute(null));
+        service.reactivateEmployee(first.getId());
+
+        var racingMapper = mock(cn.iocoder.yudao.module.personnel.dal.mysql.archive.PersonnelDailyArchiveMapper.class,
+                org.mockito.AdditionalAnswers.delegatesTo(archiveMapper));
+        doReturn(0L).when(racingMapper).countByArchiveDate(TODAY);
+        org.springframework.test.util.ReflectionTestUtils.setField(job, "archiveMapper", racingMapper);
+        try {
+            assertEquals("ALREADY_ARCHIVED", job.execute(null));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(job, "archiveMapper", archiveMapper);
+        }
+        var rows = archiveMapper.selectList();
+        assertEquals(1, rows.size());
+        assertEquals(second.getId(), rows.getFirst().getEmployeeId());
+    }
 }

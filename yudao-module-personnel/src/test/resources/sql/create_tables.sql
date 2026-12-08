@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS personnel_daily_archive (
     tenant_id bigint NOT NULL DEFAULT 0
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uk_pda_date_employee ON personnel_daily_archive (tenant_id, archive_date, employee_id);
+
 CREATE TABLE IF NOT EXISTS personnel_employee_cn_profile (
     id                          bigint       NOT NULL PRIMARY KEY,
     employee_id                 bigint       NOT NULL,
