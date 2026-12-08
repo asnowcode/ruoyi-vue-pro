@@ -77,7 +77,7 @@ public abstract class PersonnelV2TestSupport extends BaseDbUnitTest {
         });
         when(topologyService.resolvePositionSection(anyLong(), anyString(), nullable(Long.class)))
                 .thenAnswer(call -> call.getArgument(2) != null ? call.getArgument(2)
-                        : Long.valueOf(50102L).equals(call.getArgument(0)) ? 50108L : call.getArgument(0));
+                        : Long.valueOf(50102L).equals(call.getArgument(0)) ? 50109L : call.getArgument(0));
         when(deptApi.getChildDeptList(anyLong())).thenReturn(List.of());
         when(deptApi.getParentDeptList(anyLong())).thenReturn(List.of());
         when(deptApi.getDept(anyLong())).thenAnswer(call -> new DeptRespDTO().setId(call.getArgument(0)).setName("管道部").setParentId(50101L));

@@ -130,6 +130,20 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
         assertEquals(50108L, service.resolvePositionSection(50102L, "Supervisor", null));
     }
 
+    @Test
+    void plantIsDerivedFromConfigNotFromHardCodedCode() {
+        // An admin moves Dibeilla to PLANT_1 in infra_config 50101; the config is the single source of truth.
+        when(configApi.getConfigValueByKey(AREAS_KEY)).thenReturn("""
+                [{"areaCode":"Goumeri","plantCode":"PLANT_1","workLocations":["Goumeri-CPF"]},
+                 {"areaCode":"Sokor","plantCode":"PLANT_1","workLocations":["Sokor-FPF"]},
+                 {"areaCode":"Jaouro","plantCode":"PLANT_1","workLocations":["Jaouro-FPF"]},
+                 {"areaCode":"Dibeilla","plantCode":"PLANT_1","workLocations":["Dibeilla-CPF"]},
+                 {"areaCode":"Koulele","plantCode":"PLANT_2","workLocations":["Koulele-CPF"]},
+                 {"areaCode":"Niamey","plantCode":null,"workLocations":["Niamey Office"]}]""");
+        assertEquals("PLANT_1", service.derivePlant("Dibeilla"));
+        assertNull(service.derivePlant("Niamey"));
+    }
+
     private DeptRespDTO section(Long id, String name) {
         return new DeptRespDTO().setId(id).setParentId(50102L).setName(name);
     }

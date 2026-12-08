@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.personnel.PersonnelV2TestSupport;
 import cn.iocoder.yudao.module.personnel.service.excel.adapter.RosterGeneralExcelAdapter;
 import cn.iocoder.yudao.module.personnel.service.topology.PersonnelDictTopologyServiceImpl;
+import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMapper;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import org.apache.fesod.sheet.FesodSheet;
 import org.junit.jupiter.api.Test;
@@ -185,54 +186,7 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
 
     @Test
     void real340RowWorkbookPreviewsWithZeroErrorsAndCreatesAllRows() throws Exception {
-        Path root = Path.of("").toAbsolutePath();
-        while (!Files.isRegularFile(root.resolve("sql/postgresql/personnel_menu_dict_init.sql"))) {
-            root = root.getParent();
-            assertNotNull(root, "repository SQL seed not found");
-        }
-        String sql = Files.readString(root.resolve("sql/postgresql/personnel_menu_dict_init.sql"));
-        ConfigApi configApi = mock(ConfigApi.class);
-        for (String key : List.of(AREAS_KEY, VACATION_KEY, POSITIONS_KEY)) {
-            var matcher = Pattern.compile(Pattern.quote(key) + "', '((?:''|[^'])*+)'").matcher(sql);
-            assertTrue(matcher.find(), key);
-            when(configApi.getConfigValueByKey(key)).thenReturn(matcher.group(1).replace("''", "'"));
-        }
-        List<DeptRespDTO> allDepts = List.of(
-                new DeptRespDTO().setId(50101L).setName("尼日尔公司").setParentId(0L),
-                new DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L),
-                new DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L),
-                new DeptRespDTO().setId(50104L).setName("营地部").setParentId(50101L),
-                new DeptRespDTO().setId(50105L).setName("作业部").setParentId(50101L),
-                new DeptRespDTO().setId(50106L).setName("承包商").setParentId(50101L),
-                new DeptRespDTO().setId(50107L).setName("管理层").setParentId(50102L),
-                new DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L),
-                new DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L),
-                new DeptRespDTO().setId(50110L).setName("电站路").setParentId(50102L),
-                new DeptRespDTO().setId(50111L).setName("工程师路").setParentId(50102L));
-        Map<Long, DeptRespDTO> byId = allDepts.stream().collect(Collectors.toMap(DeptRespDTO::getId, d -> d));
-        when(deptApi.getDept(anyLong())).thenAnswer(inv -> byId.get(inv.getArgument(0)));
-        when(deptApi.getChildDeptList(anyLong())).thenAnswer(inv -> {
-            Long pid = inv.getArgument(0);
-            return allDepts.stream().filter(d -> Objects.equals(d.getParentId(), pid)).toList();
-        });
-        when(deptApi.getDeptListByNames(any())).thenAnswer(inv -> {
-            Collection<String> names = inv.getArgument(0);
-            return allDepts.stream().filter(d -> names.contains(d.getName())).toList();
-        });
-
-        var realTopology = new PersonnelDictTopologyServiceImpl();
-        ReflectionTestUtils.setField(realTopology, "configApi", configApi);
-        ReflectionTestUtils.setField(realTopology, "deptApi", deptApi);
-        when(topologyService.getAreas()).thenAnswer(inv -> realTopology.getAreas());
-        when(topologyService.getPositions()).thenAnswer(inv -> realTopology.getPositions());
-        when(topologyService.getVacationRules()).thenAnswer(inv -> realTopology.getVacationRules());
-        when(topologyService.derivePlant(anyString())).thenAnswer(inv -> realTopology.derivePlant(inv.getArgument(0)));
-        doAnswer(inv -> {
-            realTopology.validateAreaLocation(inv.getArgument(0), inv.getArgument(1));
-            return null;
-        }).when(topologyService).validateAreaLocation(anyString(), anyString());
-        when(topologyService.resolvePositionSection(anyLong(), anyString(), nullable(Long.class)))
-                .thenAnswer(inv -> realTopology.resolvePositionSection(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2)));
+        wireRealSeedTopology();
 
         byte[] bytes;
         try (var stream = getClass().getResourceAsStream("/excel/roster_production_340.xlsx")) {
@@ -372,8 +326,7 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         assertEquals(340, commit.getCreatedCount());
     }
 
-    private void stubAllSeedDepartments() {
-        when(deptApi.getDeptListByNames(any())).thenReturn(List.of(
+    private void stubAllSeedDepartments() {        when(deptApi.getDeptListByNames(any())).thenReturn(List.of(
                 new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L),
                 new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L),
                 new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50104L).setName("营地部").setParentId(50101L),
@@ -394,6 +347,143 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
             }
             return new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(id).setName("管道部").setParentId(50101L);
         });
+    }
+
+    /** Stubs the mocked DeptApi / TopologyService with the real seeded 50101 tree and infra_config values. */
+    private ConfigApi wireRealSeedTopology() throws Exception {
+        Path root = Path.of("").toAbsolutePath();
+        while (!Files.isRegularFile(root.resolve("sql/postgresql/personnel_menu_dict_init.sql"))) {
+            root = root.getParent();
+            assertNotNull(root, "repository SQL seed not found");
+        }
+        String sql = Files.readString(root.resolve("sql/postgresql/personnel_menu_dict_init.sql"));
+        ConfigApi configApi = mock(ConfigApi.class);
+        for (String key : List.of(AREAS_KEY, VACATION_KEY, POSITIONS_KEY)) {
+            var matcher = Pattern.compile(Pattern.quote(key) + "', '((?:''|[^'])*+)'").matcher(sql);
+            assertTrue(matcher.find(), key);
+            when(configApi.getConfigValueByKey(key)).thenReturn(matcher.group(1).replace("''", "'"));
+        }
+        List<DeptRespDTO> allDepts = List.of(
+                new DeptRespDTO().setId(50101L).setName("尼日尔公司").setParentId(0L),
+                new DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L),
+                new DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L),
+                new DeptRespDTO().setId(50104L).setName("营地部").setParentId(50101L),
+                new DeptRespDTO().setId(50105L).setName("作业部").setParentId(50101L),
+                new DeptRespDTO().setId(50106L).setName("承包商").setParentId(50101L),
+                new DeptRespDTO().setId(50107L).setName("管理层").setParentId(50102L),
+                new DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L),
+                new DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L),
+                new DeptRespDTO().setId(50110L).setName("电站路").setParentId(50102L),
+                new DeptRespDTO().setId(50111L).setName("工程师路").setParentId(50102L));
+        Map<Long, DeptRespDTO> byId = allDepts.stream().collect(Collectors.toMap(DeptRespDTO::getId, d -> d));
+        when(deptApi.getDept(anyLong())).thenAnswer(inv -> byId.get(inv.getArgument(0)));
+        when(deptApi.getChildDeptList(anyLong())).thenAnswer(inv -> {
+            // DeptApi.getChildDeptList walks the tree level by level and returns all descendants
+            Long rootId = inv.getArgument(0);
+            List<DeptRespDTO> descendants = new ArrayList<>();
+            java.util.Set<Long> parents = new java.util.HashSet<>();
+            parents.add(rootId);
+            while (true) {
+                java.util.Set<Long> currentParents = parents;
+                List<DeptRespDTO> level = allDepts.stream().filter(d -> currentParents.contains(d.getParentId())).toList();
+                if (level.isEmpty()) {
+                    break;
+                }
+                descendants.addAll(level);
+                parents = level.stream().map(DeptRespDTO::getId).collect(Collectors.toSet());
+            }
+            return descendants;
+        });
+        when(deptApi.getDeptListByNames(any())).thenAnswer(inv -> {
+            Collection<String> names = inv.getArgument(0);
+            return allDepts.stream().filter(d -> names.contains(d.getName())).toList();
+        });
+
+        var realTopology = new PersonnelDictTopologyServiceImpl();
+        ReflectionTestUtils.setField(realTopology, "configApi", configApi);
+        ReflectionTestUtils.setField(realTopology, "deptApi", deptApi);
+        when(topologyService.getAreas()).thenAnswer(inv -> realTopology.getAreas());
+        when(topologyService.getPositions()).thenAnswer(inv -> realTopology.getPositions());
+        when(topologyService.getVacationRules()).thenAnswer(inv -> realTopology.getVacationRules());
+        when(topologyService.derivePlant(anyString())).thenAnswer(inv -> realTopology.derivePlant(inv.getArgument(0)));
+        doAnswer(inv -> {
+            realTopology.validateAreaLocation(inv.getArgument(0), inv.getArgument(1));
+            return null;
+        }).when(topologyService).validateAreaLocation(anyString(), anyString());
+        when(topologyService.resolvePositionSection(anyLong(), anyString(), nullable(Long.class)))
+                .thenAnswer(inv -> realTopology.resolvePositionSection(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2)));
+        return configApi;
+    }
+
+    private DeptRespDTO dept(long id, String name, long parentId) {
+        return new DeptRespDTO().setId(id).setName(name).setParentId(parentId);
+    }
+
+    @Test
+    void importMatchesDepartmentsOnlyInsideThePersonnelSubtree() throws Exception {
+        // The tenant also holds legacy departments outside 50101 that share names with the seeded tree
+        // (a second 生产部 under root 100, like the standard yudao seed rows on the real DB).
+        when(deptApi.getDeptListByNames(any())).thenReturn(List.of(
+                dept(101L, "生产部", 100L), dept(50102L, "生产部", 50101L),
+                dept(50103L, "管道部", 50101L), dept(50108L, "运行路", 50102L)));
+        when(deptApi.getChildDeptList(50101L)).thenReturn(List.of(
+                dept(50102L, "生产部", 50101L), dept(50103L, "管道部", 50101L), dept(50108L, "运行路", 50102L)));
+        var production = row("E1"); production.set(0, "生产部"); production.set(1, "运行路");
+        var preview = importService.previewImport(file(List.of(production, row("E2"))));
+        assertTrue(preview.isValid(), preview.getErrors().toString());
+        assertEquals(2, preview.getCreateCount());
+        assertEquals(0, preview.getErrors().size());
+    }
+
+    @Test
+    void blankSectionOnUpdateImportKeepsTheStoredSection() throws Exception {
+        var supervisor = row("E1"); supervisor.set(0, "生产部"); supervisor.set(1, "运行路"); supervisor.set(19, "Supervisor");
+        var createFile = file(List.of(supervisor));
+        importService.commitImport(createFile, importService.previewImport(createFile).getFileSha256());
+        var created = employeeMapper.selectList().getFirst();
+        assertEquals(50108L, created.getDeptId());
+
+        var update = row("E1"); update.set(0, "生产部"); update.set(1, null); update.set(19, "Supervisor"); update.set(12, "87654321");
+        var updateFile = file(List.of(update));
+        var preview = importService.previewImport(updateFile);
+        assertTrue(preview.isValid(), preview.getErrors().toString());
+        assertEquals(1, preview.getUpdateCount());
+        importService.commitImport(updateFile, preview.getFileSha256());
+        var after = employeeMapper.selectById(created.getId());
+        assertEquals(50108L, after.getDeptId());
+        assertEquals("+22787654321", after.getPhoneNo());
+    }
+
+    @Test
+    void topologyConfigAndDeptTreeAreReadOncePerImportRequest() throws Exception {
+        ConfigApi configApi = wireRealSeedTopology();
+        var rows = new ArrayList<List<Object>>();
+        for (int i = 1; i <= 3; i++) {
+            var r = row("E" + i); r.set(15, "Goumeri-CPF"); rows.add(r);
+        }
+        var preview = importService.previewImport(file(rows));
+        assertTrue(preview.isValid(), preview.getErrors().toString());
+        assertEquals(3, preview.getCreateCount());
+        verify(configApi, times(1)).getConfigValueByKey(AREAS_KEY);
+        verify(configApi, times(1)).getConfigValueByKey(POSITIONS_KEY);
+        verify(deptApi, times(1)).getChildDeptList(50101L);
+    }
+
+    @Test
+    void duplicateKeyRaceOnImportCommitMapsToEmployeeNoDuplicate() throws Exception {
+        var mapper = mock(PersonnelEmployeeMapper.class);
+        when(mapper.selectListByEmployeeNos(any())).thenReturn(List.of());
+        when(mapper.selectListForUpdate(any())).thenReturn(List.of());
+        when(mapper.selectList(any(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class))).thenReturn(List.of());
+        when(mapper.insertBatch(anyList())).thenThrow(new org.springframework.dao.DuplicateKeyException("uk_pe_employee_no"));
+        ReflectionTestUtils.setField(importService, "employeeMapper", mapper);
+        try {
+            var file = file(List.of(row("E1")));
+            String sha = importService.previewImport(file).getFileSha256();
+            assertServiceException(() -> importService.commitImport(file, sha), EMPLOYEE_NO_DUPLICATE);
+        } finally {
+            ReflectionTestUtils.setField(importService, "employeeMapper", employeeMapper);
+        }
     }
 
 }

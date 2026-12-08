@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.personnel.service.employee;
 
 import cn.iocoder.yudao.module.personnel.PersonnelV2TestSupport;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.*;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
+import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMapper;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelScope;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
@@ -10,6 +12,7 @@ import cn.iocoder.yudao.framework.security.core.LoginUser;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -144,6 +147,32 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
         var row = service.getEmployeePage(req).getList().getFirst();
         assertEquals("生产部", row.getDepartmentName()); assertEquals("运行路", row.getSectionName());
         assertEquals(old.getPassportNo(), row.getPassportNo());
+    }
+
+    @Test
+    void formUpdateWithoutSectionKeepsTheStoredSection() {
+        var req = request("E1"); req.setDeptId(50108L); req.setPosition("Supervisor");
+        Long id = service.createEmployee(req);
+        assertEquals(50108L, employeeMapper.selectById(id).getDeptId());
+
+        var update = BeanUtils.toBean(employeeMapper.selectById(id), PersonnelEmployeeUpdateReqVO.class);
+        update.setDeptId(50102L); // the form submitted 生产部 without picking a Section
+        service.updateEmployee(update);
+        assertEquals(50108L, employeeMapper.selectById(id).getDeptId());
+    }
+
+    @Test
+    void duplicateKeyRaceOnCreateMapsToEmployeeNoDuplicate() {
+        var mapper = mock(PersonnelEmployeeMapper.class);
+        when(mapper.selectListByEmployeeNos(any())).thenReturn(List.of());
+        when(mapper.insert(any(PersonnelEmployeeDO.class)))
+                .thenThrow(new org.springframework.dao.DuplicateKeyException("uk_pe_employee_no"));
+        ReflectionTestUtils.setField(service, "employeeMapper", mapper);
+        try {
+            assertServiceException(() -> service.createEmployee(request("E1")), EMPLOYEE_NO_DUPLICATE);
+        } finally {
+            ReflectionTestUtils.setField(service, "employeeMapper", employeeMapper);
+        }
     }
 
     @Test
