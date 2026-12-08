@@ -140,6 +140,9 @@ class PersonnelDailyArchiveJobTest extends PersonnelV2TestSupport {
         org.springframework.test.util.ReflectionTestUtils.setField(job, "archiveMapper", racingMapper);
         try {
             assertEquals("ALREADY_ARCHIVED", job.execute(null));
+            doThrow(new org.springframework.dao.DuplicateKeyException("uk_pda_date_employee"))
+                    .when(racingMapper).insertBatch(anyCollection());
+            assertEquals("ALREADY_ARCHIVED", job.execute(null));
         } finally {
             org.springframework.test.util.ReflectionTestUtils.setField(job, "archiveMapper", archiveMapper);
         }
