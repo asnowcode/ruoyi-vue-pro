@@ -198,6 +198,10 @@ public class PersonnelTransferServiceImpl implements PersonnelTransferService {
     }
 
     private void notifyTransfer(PersonnelTransferDO transfer, String action, String reason) {
+        // 只有 Accept/Reject 有对应站内信模板；撤回与强制取消不得套用“被拒绝”文案谎报结果
+        if (!"ACCEPTED".equals(action) && !"REJECTED".equals(action)) {
+            return;
+        }
         var recipients = new LinkedHashSet<Long>();
         recipients.add(transfer.getInitiatorUserId());
         for (String area : new LinkedHashSet<>(List.of(transfer.getSourceArea(), transfer.getTargetArea()))) {
