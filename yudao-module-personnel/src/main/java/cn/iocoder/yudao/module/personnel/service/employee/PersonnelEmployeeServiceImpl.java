@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMap
 import cn.iocoder.yudao.module.personnel.dal.mysql.transfer.PersonnelTransferMapper;
 import cn.iocoder.yudao.module.personnel.service.excel.PersonnelEmployeeExportUtils;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
 import cn.iocoder.yudao.module.personnel.service.topology.PersonnelDictTopologyService;
 import cn.iocoder.yudao.module.personnel.util.PersonnelClock;
 import cn.iocoder.yudao.module.personnel.util.PersonnelCodeNormalizeUtils;
@@ -74,7 +75,12 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         DataPermissionUtils.executeIgnore(() -> {
             var old = lockEmployee(req.getId());
             var update = BeanUtils.toBean(req, PersonnelEmployeeDO.class);
-            normalizeAndValidate(update);
+            var topology = topologyService.loadSnapshot();
+            // 表单只提交到生产部本身（未选 Section）时保留库内 Section（设计 4.1），并校验其仍被岗位允许
+            if (PersonnelScopeResolver.PRODUCTION_DEPT_ID.equals(update.getDeptId()) && topology.isProductionSection(old.getDeptId())) {
+                update.setDeptId(old.getDeptId());
+            }
+            normalizeAndValidate(update, topology);
             accessGuard.assertCanWriteEmployee(update.getDeptId(), update.getPlant(), update.getArea(), update.getPersonnelType());
             if (!Objects.equals(old.getEmployeeNo(), update.getEmployeeNo())) {
                 throw exception(EMPLOYEE_NO_IMMUTABLE);

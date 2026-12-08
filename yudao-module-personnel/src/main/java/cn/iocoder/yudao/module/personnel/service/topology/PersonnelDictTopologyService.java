@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.personnel.service.topology;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -74,7 +73,7 @@ public interface PersonnelDictTopologyService {
         }
 
         public boolean isProductionSection(Long deptId) {
-            return sectionIds.contains(Objects.requireNonNull(deptId));
+            return deptId != null && sectionIds.contains(deptId);
         }
     }
 }

@@ -213,6 +213,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 if (employee.getEmployeeNo() != null && !seen.add(employee.getEmployeeNo())) {
                     throw exception(IMPORT_NATURAL_KEY_DUPLICATE);
                 }
+                var old = existing.get(employee.getEmployeeNo());
                 var parents = departments.stream().filter(dept -> Objects.equals(dept.getName(), row.getDepartment())
                         && Objects.equals(dept.getParentId(), PersonnelScopeResolver.ORG_ROOT_DEPT_ID)).toList();
                 if (parents.size() != 1) {
@@ -220,17 +221,24 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 }
                 var department = parents.getFirst();
                 employee.setDeptId(department.getId());
-                if ("生产部".equals(department.getName()) && row.getSection() != null) {
-                    var sections = departments.stream().filter(dept -> Objects.equals(dept.getName(), row.getSection())
-                            && Objects.equals(dept.getParentId(), department.getId())).toList();
-                    if (sections.size() != 1) {
-                        throw exception(EMPLOYEE_POSITION_SECTION_MISMATCH);
+                if ("生产部".equals(department.getName())) {
+                    if (row.getSection() != null) {
+                        var sections = departments.stream().filter(dept -> Objects.equals(dept.getName(), row.getSection())
+                                && Objects.equals(dept.getParentId(), department.getId())).toList();
+                        if (sections.size() != 1) {
+                            throw exception(EMPLOYEE_POSITION_SECTION_MISMATCH);
+                        }
+                        employee.setDeptId(topology.resolvePositionSection(department.getId(), employee.getPosition(), sections.getFirst().getId()));
+                    } else if (old != null && topology.isProductionSection(old.getDeptId())) {
+                        // 空单元格更新保留库内原值（设计 4.1），并校验存量 Section 仍被该岗位允许
+                        employee.setDeptId(topology.resolvePositionSection(old.getDeptId(), employee.getPosition(), null));
+                    } else {
+                        // 新建行的空 Section 沿用岗位默认 Section
+                        employee.setDeptId(topology.resolvePositionSection(department.getId(), employee.getPosition(), null));
                     }
-                    employee.setDeptId(topology.resolvePositionSection(department.getId(), employee.getPosition(), sections.getFirst().getId()));
                 }
                 employeeService.normalizeAndValidate(employee, topology);
                 accessGuard.assertCanWriteEmployee(employee.getDeptId(), employee.getPlant(), employee.getArea(), employee.getPersonnelType());
-                var old = existing.get(employee.getEmployeeNo());
                 if (old != null) {
                     // Check the stored scope before reporting any stored state.
                     accessGuard.assertCanWriteEmployee(old.getDeptId(), old.getPlant(), old.getArea(), old.getPersonnelType());
