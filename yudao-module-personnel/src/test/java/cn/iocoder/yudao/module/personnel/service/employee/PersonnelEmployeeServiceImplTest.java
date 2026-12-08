@@ -195,6 +195,20 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
     }
 
     @Test
+    void summaryTreatsBlankPlantAndAreaFiltersAsAbsent() {
+        // R2-A: roster page sends plant=&area= when filters are empty; blank must not filter out pending/overdue transfers
+        var employee = insert("E1");
+        pending(employee);
+        var empty = service.getSummary(null, "", "");
+        assertEquals(1, empty.getTotalActiveCount());
+        assertEquals(1, empty.getPendingTransferCount());
+        assertEquals(1, empty.getOverdueTransferCount());
+        var spaces = service.getSummary(null, "   ", "   ");
+        assertEquals(1, spaces.getPendingTransferCount());
+        assertEquals(1, spaces.getOverdueTransferCount());
+    }
+
+    @Test
     void departmentFilterExpandsChildrenAndResponseUsesParentDepartmentAndSection() {
         var old = insert("E1"); old.setDeptId(50108L); employeeMapper.updateById(old);
         when(deptApi.getChildDeptList(50102L)).thenReturn(List.of(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50108L)));

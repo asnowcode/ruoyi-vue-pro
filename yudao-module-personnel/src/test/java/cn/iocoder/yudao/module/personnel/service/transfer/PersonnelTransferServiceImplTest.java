@@ -252,6 +252,18 @@ class PersonnelTransferServiceImplTest extends PersonnelV2TestSupport {
     }
 
     @Test
+    void transferPageTreatsBlankAreaAndStatusFiltersAsAbsent() {
+        // R2-A: blank optional string filters (area=, status=) must behave as absent
+        pending(insert("E1"));
+        var empty = page("TIMELINE"); empty.setArea("");
+        assertEquals(1, transfers.getTransferPage(empty).getTotal());
+        var spaces = page("TIMELINE"); spaces.setArea("   ");
+        assertEquals(1, transfers.getTransferPage(spaces).getTotal());
+        assertEquals(1, transferMapper.selectTransferPage(page("TIMELINE"), "TIMELINE", "   ", "   ",
+                7L, scopeResolver.resolve()).getTotal());
+    }
+
+    @Test
     void databaseDuplicatePendingConstraintBecomesBusinessError() {
         var employee = insert("E1");
         doThrow(new DuplicateKeyException("uk_pt_active_employee")).when(mapperSpy).insert(any(PersonnelTransferDO.class));
