@@ -242,8 +242,22 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         return employeeMapper.rosterQuery(req, departments(req.getDeptId()),
                 req.getMaxAge() == null ? null : today.minusYears(req.getMaxAge() + 1L).plusDays(1),
                 req.getMinAge() == null ? null : today.minusYears(req.getMinAge()),
-                Boolean.TRUE.equals(req.getVacationAlertOnly()) ? today.minusMonths(rules.chineseMonths()).plusDays(rules.warningLeadDays()) : null,
+                Boolean.TRUE.equals(req.getVacationAlertOnly()) ? chineseCutoff(today, rules) : null,
                 Boolean.TRUE.equals(req.getVacationAlertOnly()) ? today.minusDays(rules.nonChineseDays() - rules.warningLeadDays()) : null);
+    }
+
+    /**
+     * 行级规则是 shiftArrivalDate.plusMonths(m) 与 today+lead 比较；月份加减与月末收敛不可交换，
+     * 直接用 today.minusMonths(m) 做 SQL 截点会在月末漏掉 WARNING 行、混入 NORMAL 行。
+     * 这里取满足 plusMonths(m) <= horizon 的最大到达日作为截点，使 SQL 行集与行级规则恒等。
+     */
+    private LocalDate chineseCutoff(LocalDate today, PersonnelDictTopologyService.VacationRules rules) {
+        var horizon = today.plusDays(rules.warningLeadDays());
+        var cutoff = horizon.minusMonths(rules.chineseMonths());
+        while (!cutoff.plusDays(1).plusMonths(rules.chineseMonths()).isAfter(horizon)) {
+            cutoff = cutoff.plusDays(1);
+        }
+        return cutoff;
     }
 
     @Override
