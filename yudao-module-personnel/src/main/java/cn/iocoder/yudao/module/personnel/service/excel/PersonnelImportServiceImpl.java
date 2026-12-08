@@ -27,6 +27,7 @@ import org.apache.fesod.sheet.context.AnalysisContext;
 import org.apache.fesod.sheet.read.listener.ReadListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.security.MessageDigest;
@@ -79,7 +80,12 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 throw exception(IMPORT_CONFLICT_UNRESOLVED);
             }
             var creates = rows.stream().filter(row -> row.getEmployee().getId() == null).map(Row::getEmployee).toList();
-            employeeMapper.insertBatch(creates);
+            try {
+                employeeMapper.insertBatch(creates);
+            } catch (DuplicateKeyException ex) {
+                // 与并发创建/导入撞 uk_pe_employee_no 唯一索引时给出业务错误
+                throw exception(EMPLOYEE_NO_DUPLICATE);
+            }
             for (var row : rows) {
                 if (!row.isExisting()) {
                     continue;

@@ -26,6 +26,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Validator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.validation.annotation.Validated;
 import java.io.IOException;
 import java.time.LocalDate;
@@ -61,7 +62,12 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
                 throw exception(EMPLOYEE_NO_DUPLICATE);
             }
             employee.setEmploymentStatus("ACTIVE");
-            employeeMapper.insert(employee);
+            try {
+                employeeMapper.insert(employee);
+            } catch (DuplicateKeyException ex) {
+                // 同一工号的并发创建会撞 uk_pe_employee_no 唯一索引
+                throw exception(EMPLOYEE_NO_DUPLICATE);
+            }
             LogRecordContext.putVariable("employeeId", employee.getId());
             return employee.getId();
         });
