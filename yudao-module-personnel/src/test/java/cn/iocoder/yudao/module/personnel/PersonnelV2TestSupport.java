@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.personnel;
 
 import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.datapermission.core.db.DataPermissionRuleHandler;
 import cn.iocoder.yudao.framework.datapermission.core.rule.DataPermissionRuleFactoryImpl;
@@ -61,13 +62,13 @@ public abstract class PersonnelV2TestSupport extends BaseDbUnitTest {
     protected static final LocalDate TODAY = LocalDate.of(2026, 12, 8);
     // The 50101 尼日尔公司 subtree the import resolves department names in (mock seed).
     protected static final List<DeptRespDTO> SUBTREE_DEPTS = List.of(
-            new DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L),
-            new DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L),
-            new DeptRespDTO().setId(50104L).setName("营地部").setParentId(50101L),
-            new DeptRespDTO().setId(50105L).setName("作业部").setParentId(50101L),
-            new DeptRespDTO().setId(50106L).setName("承包商").setParentId(50101L),
-            new DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L),
-            new DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L));
+            new DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(50104L).setName("营地部").setParentId(50101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(50105L).setName("作业部").setParentId(50101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(50106L).setName("承包商").setParentId(50101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L).setStatus(CommonStatusEnum.ENABLE.getStatus()));
     // Mock topology: every area accepts the locations the fixtures use; Supervisor defaults to 维护路 50109
     // (the seed default) while 运行路/维护路 stay allowed, and Engineer defaults to 运行路 50108.
     protected static final PersonnelDictTopologyService.TopologySnapshot TOPOLOGY = new PersonnelDictTopologyService.TopologySnapshot(
@@ -77,7 +78,8 @@ public abstract class PersonnelV2TestSupport extends BaseDbUnitTest {
                             List.of("CPF", "Office", "Niamey Office"))).toList(),
             List.of(new PersonnelDictTopologyService.PositionTopology(50102L, "Engineer", 50108L, List.of(50108L, 50109L)),
                     new PersonnelDictTopologyService.PositionTopology(50102L, "Supervisor", 50109L, List.of(50108L, 50109L))),
-            Set.of(50108L, 50109L));
+            Set.of(50108L, 50109L),
+            SUBTREE_DEPTS.stream().collect(java.util.stream.Collectors.toMap(DeptRespDTO::getId, dept -> dept)));
 
     @BeforeEach
     void initialize() {

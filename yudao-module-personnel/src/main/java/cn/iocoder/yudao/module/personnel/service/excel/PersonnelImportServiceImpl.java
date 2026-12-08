@@ -16,7 +16,6 @@ import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
 import cn.iocoder.yudao.module.personnel.service.topology.PersonnelDictTopologyService;
 import cn.iocoder.yudao.module.personnel.util.PersonnelCodeNormalizeUtils;
-import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.mzt.logapi.context.LogRecordContext;
@@ -48,7 +47,6 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     @Resource private PersonnelAccessGuard accessGuard;
     @Resource private PersonnelEmployeeService employeeService;
     @Resource private PersonnelDictTopologyService topologyService;
-    @Resource private DeptApi deptApi;
 
     @Override
     public PersonnelImportPreviewRespVO previewImport(MultipartFile file) throws IOException {
@@ -188,13 +186,13 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     }
 
     private void validate(List<Row> rows, PersonnelImportPreviewRespVO result, boolean lock) {
-        // Topology and the dept tree load once per request, before any FOR UPDATE row locks,
-        // so a bulk import does not re-read infra_config per row while holding locks.
-        var topology = topologyService.loadSnapshot();
+        // Topology and the 50101 dept subtree load once per request inside loadSnapshot(), before any
+        // FOR UPDATE row locks, so bulk import runs zero per-row DeptApi/ConfigApi queries while holding locks.
         // Departments resolve only inside the 尼日尔公司 50101 subtree: the tenant also keeps
         // legacy same-named departments outside it (a second 生产部 under root 100), which
         // must never collide with the seeded tree.
-        var departments = deptApi.getChildDeptList(PersonnelScopeResolver.ORG_ROOT_DEPT_ID);
+        var topology = topologyService.loadSnapshot();
+        var departments = topology.departments().values();
         rows.forEach(row -> {
             row.getEmployee().setEmployeeNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(row.getEmployee().getEmployeeNo()));
             row.getEmployee().setPassportNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(row.getEmployee().getPassportNo()));

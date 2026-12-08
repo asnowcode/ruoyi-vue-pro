@@ -1,8 +1,10 @@
 package cn.iocoder.yudao.module.personnel.service.topology;
 
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -34,7 +36,16 @@ public interface PersonnelDictTopologyService {
 
     record VacationRules(int chineseMonths, int nonChineseDays, int warningLeadDays) { }
 
-    record TopologySnapshot(List<AreaTopology> areas, List<PositionTopology> positions, Set<Long> sectionIds) {
+    record TopologySnapshot(List<AreaTopology> areas, List<PositionTopology> positions,
+                            Set<Long> sectionIds, Map<Long, DeptRespDTO> departments) {
+
+        public TopologySnapshot {
+            departments = departments == null ? Map.of() : Map.copyOf(departments);
+        }
+
+        public DeptRespDTO department(Long deptId) {
+            return deptId == null ? null : departments.get(deptId);
+        }
 
         public String derivePlant(String area) {
             return areas.stream().filter(item -> item.areaCode().equals(area)).findFirst()

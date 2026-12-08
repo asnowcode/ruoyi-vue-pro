@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.personnel.service.employee;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
@@ -38,6 +39,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.*;
 import static cn.iocoder.yudao.module.personnel.enums.LogRecordConstants.*;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.DEPT_NOT_ENABLE;
 
 @Service
 @Validated
@@ -205,12 +207,14 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         topology.validateAreaLocation(employee.getArea(), employee.getWorkLocation());
         employee.setPlant(topology.derivePlant(employee.getArea()));
         employee.setDeptId(topology.resolvePositionSection(employee.getDeptId(), employee.getPosition(), null));
-        deptApi.validateDeptList(List.of(employee.getDeptId()));
-        var department = deptApi.getDept(employee.getDeptId());
-        if (department == null || !(Objects.equals(department.getParentId(), 50102L)
-                || Objects.equals(department.getParentId(), 50101L)
+        var department = topology.department(employee.getDeptId());
+        if (department == null || !(Objects.equals(department.getParentId(), PersonnelScopeResolver.PRODUCTION_DEPT_ID)
+                || Objects.equals(department.getParentId(), PersonnelScopeResolver.ORG_ROOT_DEPT_ID)
                 && Set.of("管道部", "营地部", "作业部", "承包商").contains(department.getName()))) {
             throw invalidParamException("员工部门必须为生产部 Section 或其他业务部门");
+        }
+        if (!CommonStatusEnum.ENABLE.getStatus().equals(department.getStatus())) {
+            throw exception(DEPT_NOT_ENABLE, department.getName());
         }
     }
 

@@ -338,18 +338,19 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
             assertTrue(matcher.find(), key);
             when(configApi.getConfigValueByKey(key)).thenReturn(matcher.group(1).replace("''", "'"));
         }
+        Integer enabled = cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus();
         List<DeptRespDTO> allDepts = List.of(
-                new DeptRespDTO().setId(50101L).setName("尼日尔公司").setParentId(0L),
-                new DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L),
-                new DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L),
-                new DeptRespDTO().setId(50104L).setName("营地部").setParentId(50101L),
-                new DeptRespDTO().setId(50105L).setName("作业部").setParentId(50101L),
-                new DeptRespDTO().setId(50106L).setName("承包商").setParentId(50101L),
-                new DeptRespDTO().setId(50107L).setName("管理层").setParentId(50102L),
-                new DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L),
-                new DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L),
-                new DeptRespDTO().setId(50110L).setName("电站路").setParentId(50102L),
-                new DeptRespDTO().setId(50111L).setName("工程师路").setParentId(50102L));
+                new DeptRespDTO().setId(50101L).setName("尼日尔公司").setParentId(0L).setStatus(enabled),
+                new DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L).setStatus(enabled),
+                new DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L).setStatus(enabled),
+                new DeptRespDTO().setId(50104L).setName("营地部").setParentId(50101L).setStatus(enabled),
+                new DeptRespDTO().setId(50105L).setName("作业部").setParentId(50101L).setStatus(enabled),
+                new DeptRespDTO().setId(50106L).setName("承包商").setParentId(50101L).setStatus(enabled),
+                new DeptRespDTO().setId(50107L).setName("管理层").setParentId(50102L).setStatus(enabled),
+                new DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L).setStatus(enabled),
+                new DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L).setStatus(enabled),
+                new DeptRespDTO().setId(50110L).setName("电站路").setParentId(50102L).setStatus(enabled),
+                new DeptRespDTO().setId(50111L).setName("工程师路").setParentId(50102L).setStatus(enabled));
         Map<Long, DeptRespDTO> byId = allDepts.stream().collect(Collectors.toMap(DeptRespDTO::getId, d -> d));
         when(deptApi.getDept(anyLong())).thenAnswer(inv -> byId.get(inv.getArgument(0)));
         when(deptApi.getChildDeptList(anyLong())).thenAnswer(inv -> {

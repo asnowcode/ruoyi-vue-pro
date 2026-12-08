@@ -43,9 +43,11 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
         when(configApi.getConfigValueByKey(AREAS_KEY)).thenReturn(areas);
         when(configApi.getConfigValueByKey(POSITIONS_KEY)).thenReturn(positions);
         when(configApi.getConfigValueByKey(VACATION_KEY)).thenReturn(vacation);
-        when(deptApi.getChildDeptList(50102L)).thenReturn(List.of(
+        var sections = List.of(
                 section(50107L, "管理层"), section(50108L, "运行路"), section(50109L, "维护路"),
-                section(50110L, "电站路"), section(50111L, "工程师路")));
+                section(50110L, "电站路"), section(50111L, "工程师路"));
+        when(deptApi.getChildDeptList(50102L)).thenReturn(sections);
+        when(deptApi.getChildDeptList(50101L)).thenReturn(sections);
         assertEquals(6, service.getAreas().size());
         assertEquals("PLANT_1", service.derivePlant("Goumeri"));
         assertEquals("PLANT_2", service.derivePlant("Koulele"));
@@ -91,7 +93,7 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
         when(configApi.getConfigValueByKey(POSITIONS_KEY)).thenReturn(
                 "[{\"positionName\":\"Operator\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108]}]");
         assertThrows(IllegalStateException.class, service::getPositions);
-        assertEquals(50103L, new PersonnelDictTopologyService.TopologySnapshot(List.of(), List.of(), java.util.Set.of())
+        assertEquals(50103L, new PersonnelDictTopologyService.TopologySnapshot(List.of(), List.of(), java.util.Set.of(), java.util.Map.of())
                 .resolvePositionSection(50103L, "Free text", null));
 
         when(deptApi.getChildDeptList(50102L)).thenReturn(List.of(section(50108L, "运行路"), new DeptRespDTO().setId(50199L).setParentId(50101L).setName("其他")));
@@ -130,7 +132,9 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
                  {"areaCode":"Dibeilla","plantCode":"PLANT_2","workLocations":["Dibeilla-CPF"]},
                  {"areaCode":"Koulele","plantCode":"PLANT_2","workLocations":["Koulele-CPF"]},
                  {"areaCode":"Niamey","plantCode":null,"workLocations":["Niamey Office"]}]""");
-        when(deptApi.getChildDeptList(50102L)).thenReturn(List.of(section(50108L, "运行路"), section(50109L, "维护路")));
+        var sections = List.of(section(50108L, "运行路"), section(50109L, "维护路"));
+        when(deptApi.getChildDeptList(50102L)).thenReturn(sections);
+        when(deptApi.getChildDeptList(50101L)).thenReturn(sections);
         when(configApi.getConfigValueByKey(POSITIONS_KEY)).thenReturn("""
                 [{"positionName":"Supervisor","deptId":50102,"defaultSectionDeptId":50108,"allowedSectionDeptIds":[50108]},
                  {"positionName":"Maintenance Supervisor","deptId":50102,"defaultSectionDeptId":50109,"allowedSectionDeptIds":[50109]}]""");

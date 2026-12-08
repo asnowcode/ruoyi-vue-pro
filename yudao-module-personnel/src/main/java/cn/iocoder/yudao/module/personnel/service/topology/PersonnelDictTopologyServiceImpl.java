@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -72,8 +73,14 @@ public class PersonnelDictTopologyServiceImpl implements PersonnelDictTopologySe
 
     @Override
     public TopologySnapshot loadSnapshot() {
-        Set<Long> sections = loadSectionIds();
-        return new TopologySnapshot(getAreas(), getPositions(sections), sections);
+        List<DeptRespDTO> children = deptApi.getChildDeptList(PersonnelScopeResolver.ORG_ROOT_DEPT_ID);
+        Map<Long, DeptRespDTO> departments = children == null ? Map.of() : children.stream()
+                .filter(dept -> dept != null && dept.getId() != null)
+                .collect(Collectors.toMap(DeptRespDTO::getId, dept -> dept, (first, second) -> first));
+        Set<Long> sections = departments.values().stream()
+                .filter(dept -> PersonnelScopeResolver.PRODUCTION_DEPT_ID.equals(dept.getParentId()))
+                .map(DeptRespDTO::getId).collect(Collectors.toSet());
+        return new TopologySnapshot(getAreas(), getPositions(sections), sections, departments);
     }
 
     private Set<Long> loadSectionIds() {
