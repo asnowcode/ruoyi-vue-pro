@@ -229,11 +229,9 @@ public class PersonnelTransferServiceImpl implements PersonnelTransferService {
     @Override
     public PageResult<PersonnelTransferRespVO> getTransferPage(PersonnelTransferPageReqVO req) {
         var scope = scopeResolver.resolve();
-        var visibleIds = "TIMELINE".equals(req.getTab())
-                ? employeeMapper.selectList(new LambdaQueryWrapper<PersonnelEmployeeDO>().select(PersonnelEmployeeDO::getId))
-                    .stream().map(PersonnelEmployeeDO::getId).toList() : List.<Long>of();
-        var page = transferMapper.selectTransferPage(req, req.getTab(), req.getStatus(), req.getArea(),
-                SecurityFrameworkUtils.getLoginUserId(), scope, visibleIds);
+        // 可见性约束已在 scopedQuery 的员工子查询里表达，花名册数据权限规则不得再改写该子查询
+        var page = DataPermissionUtils.executeIgnore(() -> transferMapper.selectTransferPage(req, req.getTab(),
+                req.getStatus(), req.getArea(), SecurityFrameworkUtils.getLoginUserId(), scope));
         var rows = BeanUtils.toBean(page.getList(), PersonnelTransferRespVO.class);
         var cutoff = clock.now().minusHours(48);
         rows.forEach(row -> row.setIsOverdue48h("PENDING".equals(row.getStatus()) && row.getCreateTime().isBefore(cutoff)));

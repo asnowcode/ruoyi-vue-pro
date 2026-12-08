@@ -70,20 +70,21 @@ public class PersonnelScopeResolver {
         }
         for (String area : AREAS) {
             if (permissionApi.hasAnyRoles(userId, "personnel_area_chief_" + area.toLowerCase(java.util.Locale.ROOT))) {
-                read.add(new PersonnelScope.Scope(Set.of(), Set.of(), Set.of(area), false));
+                // 片长是只读时间线观察者：可读命中本片区的已生效动迁
+                read.add(new PersonnelScope.Scope(Set.of(), Set.of(), Set.of(area), false, true));
             }
         }
         boolean leader = permissionApi.hasAnyRoles(userId, "personnel_dept_leader");
         if (leader || supervisor) {
             String deptId = user.getInfo() == null ? null : user.getInfo().get(LoginUser.INFO_KEY_DEPT_ID);
             if (deptId != null && deptId.matches("[0-9]{1,18}")) {
-                read.add(new PersonnelScope.Scope(deptTree(Long.valueOf(deptId)), Set.of(), Set.of(), !supervisor));
+                read.add(new PersonnelScope.Scope(deptTree(Long.valueOf(deptId)), Set.of(), Set.of(), !supervisor, true));
             }
             if (supervisor) {
                 var assigned = permissionApi.getDeptDataPermission(userId);
                 if (assigned != null && assigned.getDeptIds() != null) {
                     for (Long assignedDept : assigned.getDeptIds()) {
-                        read.add(new PersonnelScope.Scope(deptTree(assignedDept), Set.of(), Set.of(), false));
+                        read.add(new PersonnelScope.Scope(deptTree(assignedDept), Set.of(), Set.of(), false, true));
                     }
                 }
             }

@@ -238,7 +238,7 @@ class PersonnelTransferServiceImplTest extends PersonnelV2TestSupport {
         assertEquals(1, transfers.getTransferPage(page("INCOMING")).getTotal());
         row.setInitiatorUserId(8L); transferMapper.updateById(row);
         assertEquals(0, transfers.getTransferPage(page("OUTGOING")).getTotal());
-        var chief = new PersonnelScope.Scope(Set.of(), Set.of(), Set.of("Goumeri"), false);
+        var chief = new PersonnelScope.Scope(Set.of(), Set.of(), Set.of("Goumeri"), false, true);
         when(scopeResolver.resolve()).thenReturn(new PersonnelScope(List.of(chief), List.of(), false, false, false));
         assertEquals(0, transfers.getTransferPage(page("TIMELINE")).getTotal());
         row.setStatus("ACCEPTED"); transferMapper.updateById(row);

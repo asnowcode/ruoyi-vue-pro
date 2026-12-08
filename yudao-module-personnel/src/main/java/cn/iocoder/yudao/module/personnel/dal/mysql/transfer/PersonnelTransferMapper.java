@@ -27,8 +27,14 @@ public interface PersonnelTransferMapper extends BaseMapperX<PersonnelTransferDO
                 .eq(PersonnelTransferDO::getId, update.getId()).eq(PersonnelTransferDO::getStatus, "PENDING"));
     }
 
-    default PageResult<PersonnelTransferDO> selectTransferPage(PageParam page, String tab, String status,
-            String area, Long userId, PersonnelScope scope, Collection<Long> visibleEmployeeIds) {
+    /**
+     * 动迁单可见性：写面分支（本人发起或 source/target 命中本人写范围厂区/片区）必须同时满足
+     * 涉及员工在该写范围的部门树内且（按范围配置）非纯承包商；只读角色的时间线分支独立并联，
+     * 不得被写面分支的 else-if 吞掉。调用方须在 DataPermissionUtils.executeIgnore 内执行，
+     * 以免花名册数据权限规则把这里的员工子查询再改写一次。
+     */
+    default LambdaQueryWrapperX<PersonnelTransferDO> scopedQuery(String tab, String status, String area,
+            Long userId, PersonnelScope scope) {
         var query = new LambdaQueryWrapperX<PersonnelTransferDO>()
                 .eqIfPresent(PersonnelTransferDO::getStatus, status)
                 .and(area != null, q -> q.eq(PersonnelTransferDO::getSourceArea, area)
@@ -36,42 +42,64 @@ public interface PersonnelTransferMapper extends BaseMapperX<PersonnelTransferDO
         if (!scope.admin() || scope.supervisorDeny()) {
             query.and(q -> {
                 q.apply("1 = 0");
-                if (!scope.supervisorDeny() && !scope.writeScope().isEmpty()) {
-                    if (!"INCOMING".equals(tab)) {
-                        q.or().eq(PersonnelTransferDO::getInitiatorUserId, userId);
-                    }
+                if (!scope.supervisorDeny()) {
                     for (var write : scope.writeScope()) {
-                        if (!write.plants().isEmpty()) {
+                        q.or(branch -> branch.and(inner -> {
                             if (!"INCOMING".equals(tab)) {
-                                q.or().in(PersonnelTransferDO::getSourcePlant, write.plants());
+                                inner.eq(PersonnelTransferDO::getInitiatorUserId, userId);
+                                if (!write.plants().isEmpty()) {
+                                    inner.or().in(PersonnelTransferDO::getSourcePlant, write.plants());
+                                }
+                                if (!write.areas().isEmpty()) {
+                                    inner.or().in(PersonnelTransferDO::getSourceArea, write.areas());
+                                }
                             }
                             if (!"OUTGOING".equals(tab)) {
-                                q.or().in(PersonnelTransferDO::getTargetPlant, write.plants());
+                                if (!write.plants().isEmpty()) {
+                                    inner.or().in(PersonnelTransferDO::getTargetPlant, write.plants());
+                                }
+                                if (!write.areas().isEmpty()) {
+                                    inner.or().in(PersonnelTransferDO::getTargetArea, write.areas());
+                                }
                             }
-                        }
-                        if (!write.areas().isEmpty()) {
-                            if (!"INCOMING".equals(tab)) {
-                                q.or().in(PersonnelTransferDO::getSourceArea, write.areas());
-                            }
-                            if (!"OUTGOING".equals(tab)) {
-                                q.or().in(PersonnelTransferDO::getTargetArea, write.areas());
-                            }
-                        }
+                        }).apply(employeeScopeSql(write)));
                     }
-                } else if ("TIMELINE".equals(tab)) {
+                }
+                if ("TIMELINE".equals(tab)) {
                     for (var read : scope.readScope()) {
-                        if (!read.areas().isEmpty() && read.deptIds().isEmpty()) {
+                        // 维护人/管理员的读范围是花名册范围，动迁单仍只按其写面分支过滤
+                        if (!read.timelineObserver()) {
+                            continue;
+                        }
+                        if (!read.areas().isEmpty()) {
                             q.or(a -> a.eq(PersonnelTransferDO::getStatus, "ACCEPTED")
                                     .and(b -> b.in(PersonnelTransferDO::getSourceArea, read.areas())
                                             .or().in(PersonnelTransferDO::getTargetArea, read.areas())));
-                        } else if (!visibleEmployeeIds.isEmpty()) {
-                            q.or(a -> a.in(PersonnelTransferDO::getEmployeeId, visibleEmployeeIds)
-                                    .ne(PersonnelTransferDO::getStatus, "PENDING"));
+                        } else if (!read.deptIds().isEmpty()) {
+                            q.or(a -> a.apply(employeeScopeSql(read)).ne(PersonnelTransferDO::getStatus, "PENDING"));
                         }
                     }
                 }
             });
         }
-        return selectPage(page, query.orderByDesc(PersonnelTransferDO::getId));
+        return query;
+    }
+
+    default PageResult<PersonnelTransferDO> selectTransferPage(PageParam page, String tab, String status,
+            String area, Long userId, PersonnelScope scope) {
+        return selectPage(page, scopedQuery(tab, status, area, userId, scope)
+                .orderByDesc(PersonnelTransferDO::getId));
+    }
+
+    private static String employeeScopeSql(PersonnelScope.Scope scope) {
+        var sql = new StringBuilder("employee_id IN (SELECT id FROM personnel_employee WHERE deleted = 0");
+        if (!scope.deptIds().isEmpty()) {
+            sql.append(" AND dept_id IN (").append(scope.deptIds().stream().map(String::valueOf)
+                    .collect(Collectors.joining(","))).append(")");
+        }
+        if (scope.excludePureContractor()) {
+            sql.append(" AND personnel_type IN ('OWN_DIRECT','DEPT_MANAGED_CONTRACTOR')");
+        }
+        return sql.append(")").toString();
     }
 }

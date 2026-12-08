@@ -68,22 +68,22 @@ class PersonnelEmployeeMapperTest extends PersonnelV2TestSupport {
     void transferPagingUsesSourceTargetAreaAndReadOnlyTimelines() {
         var employee = insert("E1"); var transfer = pending(employee);
         var areaRead = new cn.iocoder.yudao.module.personnel.service.security.PersonnelScope.Scope(
-                java.util.Set.of(), java.util.Set.of(), java.util.Set.of("Goumeri"), false);
+                java.util.Set.of(), java.util.Set.of(), java.util.Set.of("Goumeri"), false, true);
         var chief = new cn.iocoder.yudao.module.personnel.service.security.PersonnelScope(
                 List.of(areaRead), List.of(), false, false, false);
         var page = new cn.iocoder.yudao.framework.common.pojo.PageParam();
-        assertEquals(0, transferMapper.selectTransferPage(page, "INCOMING", null, null, 9L, chief, List.of()).getTotal());
-        assertEquals(0, transferMapper.selectTransferPage(page, "TIMELINE", null, null, 9L, chief, List.of()).getTotal());
+        assertEquals(0, transferMapper.selectTransferPage(page, "INCOMING", null, null, 9L, chief).getTotal());
+        assertEquals(0, transferMapper.selectTransferPage(page, "TIMELINE", null, null, 9L, chief).getTotal());
         transfer.setStatus("ACCEPTED"); transferMapper.updateStatusFromPending(transfer);
-        assertEquals(1, transferMapper.selectTransferPage(page, "TIMELINE", null, null, 9L, chief, List.of()).getTotal());
+        assertEquals(1, transferMapper.selectTransferPage(page, "TIMELINE", null, null, 9L, chief).getTotal());
         assertEquals(0, transferMapper.selectTransferPage(page, "TIMELINE", null, null, 9L,
-                cn.iocoder.yudao.module.personnel.service.security.PersonnelScope.NONE, List.of(employee.getId())).getTotal());
+                cn.iocoder.yudao.module.personnel.service.security.PersonnelScope.NONE).getTotal());
         var write = new cn.iocoder.yudao.module.personnel.service.security.PersonnelScope.Scope(
                 java.util.Set.of(50103L), java.util.Set.of("PLANT_1"), java.util.Set.of(), true);
         var maintainer = new cn.iocoder.yudao.module.personnel.service.security.PersonnelScope(
                 List.of(write), List.of(write), true, false, false);
-        assertEquals(1, transferMapper.selectTransferPage(page, "OUTGOING", null, null, 9L, maintainer, List.of()).getTotal());
-        assertEquals(0, transferMapper.selectTransferPage(page, "INCOMING", null, null, 9L, maintainer, List.of()).getTotal());
+        assertEquals(1, transferMapper.selectTransferPage(page, "OUTGOING", null, null, 9L, maintainer).getTotal());
+        assertEquals(0, transferMapper.selectTransferPage(page, "INCOMING", null, null, 9L, maintainer).getTotal());
     }
 
 }
