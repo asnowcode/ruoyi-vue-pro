@@ -36,6 +36,8 @@ public interface ErrorCodeConstants {
     ErrorCode EMPLOYEE_AREA_LOCATION_MISMATCH = new ErrorCode(1_055_100_026, "片区与工作地点不匹配");
     ErrorCode EMPLOYEE_CHINESE_NAME_REQUIRED = new ErrorCode(1_055_100_027, "中国籍员工必须填写中文姓名");
 
+    ErrorCode EMPLOYEE_NO_IMMUTABLE = new ErrorCode(1_055_100_028, "员工工号不能修改");
+
     // ========== 中方档案 1-055-105-000 ==========
     ErrorCode CN_PROFILE_NATIONALITY_INVALID = new ErrorCode(1_055_105_001, "仅中国籍员工可维护中方档案");
     ErrorCode CN_PROFILE_ATTRIBUTE_INVALID = new ErrorCode(1_055_105_002, "人员属性不在有效字典范围内");
