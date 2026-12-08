@@ -50,11 +50,11 @@ public class PersonnelDictTopologyServiceImpl implements PersonnelDictTopologySe
 
     @Override
     public List<PositionTopology> getPositions() {
+        return getPositions(loadSectionIds());
+    }
+
+    private List<PositionTopology> getPositions(Set<Long> sections) {
         List<PositionTopology> positions = parseList(POSITIONS_KEY, PositionTopology.class);
-        List<DeptRespDTO> children = deptApi.getChildDeptList(PersonnelScopeResolver.PRODUCTION_DEPT_ID);
-        Set<Long> sections = children == null ? Set.of() : children.stream()
-                .filter(dept -> PersonnelScopeResolver.PRODUCTION_DEPT_ID.equals(dept.getParentId()))
-                .map(DeptRespDTO::getId).collect(Collectors.toSet());
         Set<String> names = new HashSet<>();
         for (PositionTopology position : positions) {
             require(position != null && PersonnelScopeResolver.PRODUCTION_DEPT_ID.equals(position.deptId())
@@ -67,6 +67,19 @@ public class PersonnelDictTopologyServiceImpl implements PersonnelDictTopologySe
         // Section sets are admin-editable config (design G2), so no fixed count or per-position rule here.
         require(!positions.isEmpty(), POSITIONS_KEY);
         return positions;
+    }
+
+    @Override
+    public TopologySnapshot loadSnapshot() {
+        Set<Long> sections = loadSectionIds();
+        return new TopologySnapshot(getAreas(), getPositions(sections), sections);
+    }
+
+    private Set<Long> loadSectionIds() {
+        List<DeptRespDTO> children = deptApi.getChildDeptList(PersonnelScopeResolver.PRODUCTION_DEPT_ID);
+        return children == null ? Set.of() : children.stream()
+                .filter(dept -> PersonnelScopeResolver.PRODUCTION_DEPT_ID.equals(dept.getParentId()))
+                .map(DeptRespDTO::getId).collect(Collectors.toSet());
     }
 
     @Override
@@ -99,37 +112,6 @@ public class PersonnelDictTopologyServiceImpl implements PersonnelDictTopologySe
         if (getAreas().stream().noneMatch(item -> item.areaCode().equals(area) && item.workLocations().contains(workLocation))) {
             throw exception(EMPLOYEE_AREA_LOCATION_MISMATCH);
         }
-    }
-
-    @Override
-    public Long resolvePositionSection(Long deptId, String position, Long inputSectionDeptId) {
-        List<DeptRespDTO> children = deptApi.getChildDeptList(PersonnelScopeResolver.PRODUCTION_DEPT_ID);
-        Set<Long> sections = children == null ? Set.of() : children.stream()
-                .filter(dept -> PersonnelScopeResolver.PRODUCTION_DEPT_ID.equals(dept.getParentId()))
-                .map(DeptRespDTO::getId).collect(Collectors.toSet());
-        boolean production = PersonnelScopeResolver.PRODUCTION_DEPT_ID.equals(deptId) || sections.contains(deptId);
-        if (!production) {
-            if (inputSectionDeptId != null && !inputSectionDeptId.equals(deptId)) {
-                throw exception(EMPLOYEE_POSITION_SECTION_MISMATCH);
-            }
-            return deptId;
-        }
-        List<PositionTopology> positions = getPositions();
-        PositionTopology mapping = positions.stream().filter(item -> item.positionName().equals(position)).findFirst().orElse(null);
-        if (mapping == null) {
-            List<PositionTopology> matches = positions.stream()
-                    .filter(item -> item.positionName().equalsIgnoreCase(position)).toList();
-            if (matches.size() != 1) {
-                throw exception(EMPLOYEE_POSITION_SECTION_MISMATCH);
-            }
-            mapping = matches.getFirst();
-        }
-        Long selected = inputSectionDeptId != null ? inputSectionDeptId
-                : sections.contains(deptId) ? deptId : mapping.defaultSectionDeptId();
-        if (!mapping.allowedSectionDeptIds().contains(selected)) {
-            throw exception(EMPLOYEE_POSITION_SECTION_MISMATCH);
-        }
-        return selected;
     }
 
     private <T> List<T> parseList(String key, Class<T> type) {

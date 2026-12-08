@@ -39,7 +39,7 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
         req.setPhoneNo("87654321"); req.setDutyStatus("ON_LEAVE");
         service.updateEmployee(req);
         assertEquals("+22787654321", employeeMapper.selectById(old.getId()).getPhoneNo());
-        req.setWorkLocation("Workshop");
+        req.setWorkLocation("Office"); // a valid location in the mock topology
         assertServiceException(() -> service.updateEmployee(req), EMPLOYEE_HAS_PENDING_TRANSFER);
         req.setWorkLocation("CPF"); req.setArea("Sokor");
         assertServiceException(() -> service.updateEmployee(req), EMPLOYEE_AREA_DIRECT_EDIT_FORBIDDEN);

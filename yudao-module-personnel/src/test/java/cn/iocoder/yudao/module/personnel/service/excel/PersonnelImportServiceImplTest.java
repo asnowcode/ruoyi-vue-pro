@@ -132,7 +132,7 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
 
     @Test
     void commitRechecksPendingAndStoredScopeAfterPreview() throws Exception {
-        var old = insert("E1"); var changed = row("E1"); changed.set(15, "Workshop");
+        var old = insert("E1"); var changed = row("E1"); changed.set(15, "Office"); // a valid location in the mock topology
         var file = file(List.of(changed)); var preview = importService.previewImport(file); assertTrue(preview.isValid());
         pending(old);
         assertServiceException(() -> importService.commitImport(file, preview.getFileSha256()), IMPORT_CONFLICT_UNRESOLVED);
@@ -278,9 +278,7 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         var unknownDept = row("EU1"); unknownDept.set(0, "不存在部门");
         var wrongParentSection = row("ES1"); wrongParentSection.set(0, "生产部"); wrongParentSection.set(1, "管道部");
         var missingChinese = row("EC1"); missingChinese.set(3, " "); // Chinese without chineseName
-        var badArea = row("EA1"); badArea.set(14, "Goumeri"); badArea.set(15, "BadLoc");
-        doThrow(cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(EMPLOYEE_AREA_LOCATION_MISMATCH))
-                .when(topologyService).validateAreaLocation("Goumeri", "BadLoc");
+        var badArea = row("EA1"); badArea.set(14, "Goumeri"); badArea.set(15, "BadLoc"); // not in the mock topology
 
         var errPreview = importService.previewImport(file(List.of(blankEmpNo, unknownDept, wrongParentSection, missingChinese, badArea)));
         assertFalse(errPreview.isValid());
@@ -379,16 +377,7 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         var realTopology = new PersonnelDictTopologyServiceImpl();
         ReflectionTestUtils.setField(realTopology, "configApi", configApi);
         ReflectionTestUtils.setField(realTopology, "deptApi", deptApi);
-        when(topologyService.getAreas()).thenAnswer(inv -> realTopology.getAreas());
-        when(topologyService.getPositions()).thenAnswer(inv -> realTopology.getPositions());
-        when(topologyService.getVacationRules()).thenAnswer(inv -> realTopology.getVacationRules());
-        when(topologyService.derivePlant(anyString())).thenAnswer(inv -> realTopology.derivePlant(inv.getArgument(0)));
-        doAnswer(inv -> {
-            realTopology.validateAreaLocation(inv.getArgument(0), inv.getArgument(1));
-            return null;
-        }).when(topologyService).validateAreaLocation(anyString(), anyString());
-        when(topologyService.resolvePositionSection(anyLong(), anyString(), nullable(Long.class)))
-                .thenAnswer(inv -> realTopology.resolvePositionSection(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2)));
+        when(topologyService.loadSnapshot()).thenAnswer(inv -> realTopology.loadSnapshot());
         return configApi;
     }
 

@@ -181,6 +181,9 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     }
 
     private void validate(List<Row> rows, PersonnelImportPreviewRespVO result, boolean lock) {
+        // Topology and the dept tree load once per request, before any FOR UPDATE row locks,
+        // so a bulk import does not re-read infra_config per row while holding locks.
+        var topology = topologyService.loadSnapshot();
         // Departments resolve only inside the 尼日尔公司 50101 subtree: the tenant also keeps
         // legacy same-named departments outside it (a second 生产部 under root 100), which
         // must never collide with the seeded tree.
@@ -223,9 +226,9 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     if (sections.size() != 1) {
                         throw exception(EMPLOYEE_POSITION_SECTION_MISMATCH);
                     }
-                    employee.setDeptId(topologyService.resolvePositionSection(department.getId(), employee.getPosition(), sections.getFirst().getId()));
+                    employee.setDeptId(topology.resolvePositionSection(department.getId(), employee.getPosition(), sections.getFirst().getId()));
                 }
-                employeeService.normalizeAndValidate(employee);
+                employeeService.normalizeAndValidate(employee, topology);
                 accessGuard.assertCanWriteEmployee(employee.getDeptId(), employee.getPlant(), employee.getArea(), employee.getPersonnelType());
                 var old = existing.get(employee.getEmployeeNo());
                 if (old != null) {

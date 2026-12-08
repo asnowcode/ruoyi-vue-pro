@@ -166,6 +166,11 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
 
     @Override
     public void normalizeAndValidate(PersonnelEmployeeDO employee) {
+        normalizeAndValidate(employee, topologyService.loadSnapshot());
+    }
+
+    @Override
+    public void normalizeAndValidate(PersonnelEmployeeDO employee, PersonnelDictTopologyService.TopologySnapshot topology) {
         employee.setEmployeeNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getEmployeeNo()));
         employee.setPassportNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(employee.getPassportNo()));
         employee.setNationality(PersonnelCodeNormalizeUtils.normalizeNationality(employee.getNationality()));
@@ -182,9 +187,9 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
                 .contains(employee.getNationality()) || employee.getBirthDate().isAfter(clock.today())) {
             throw invalidParamException("国籍或出生日期无效");
         }
-        topologyService.validateAreaLocation(employee.getArea(), employee.getWorkLocation());
-        employee.setPlant(topologyService.derivePlant(employee.getArea()));
-        employee.setDeptId(topologyService.resolvePositionSection(employee.getDeptId(), employee.getPosition(), null));
+        topology.validateAreaLocation(employee.getArea(), employee.getWorkLocation());
+        employee.setPlant(topology.derivePlant(employee.getArea()));
+        employee.setDeptId(topology.resolvePositionSection(employee.getDeptId(), employee.getPosition(), null));
         deptApi.validateDeptList(List.of(employee.getDeptId()));
         var department = deptApi.getDept(employee.getDeptId());
         if (department == null || !(Objects.equals(department.getParentId(), 50102L)

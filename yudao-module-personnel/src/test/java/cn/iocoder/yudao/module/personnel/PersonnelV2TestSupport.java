@@ -68,6 +68,16 @@ public abstract class PersonnelV2TestSupport extends BaseDbUnitTest {
             new DeptRespDTO().setId(50106L).setName("承包商").setParentId(50101L),
             new DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L),
             new DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L));
+    // Mock topology: every area accepts the locations the fixtures use; Supervisor defaults to 维护路 50109
+    // (the seed default) while 运行路/维护路 stay allowed, and Engineer defaults to 运行路 50108.
+    protected static final PersonnelDictTopologyService.TopologySnapshot TOPOLOGY = new PersonnelDictTopologyService.TopologySnapshot(
+            List.of("Goumeri", "Sokor", "Jaouro", "Dibeilla", "Koulele", "Niamey").stream()
+                    .map(area -> new PersonnelDictTopologyService.AreaTopology(area,
+                            "Niamey".equals(area) ? null : "Dibeilla".equals(area) || "Koulele".equals(area) ? "PLANT_2" : "PLANT_1",
+                            List.of("CPF", "Office", "Niamey Office"))).toList(),
+            List.of(new PersonnelDictTopologyService.PositionTopology(50102L, "Engineer", 50108L, List.of(50108L, 50109L)),
+                    new PersonnelDictTopologyService.PositionTopology(50102L, "Supervisor", 50109L, List.of(50108L, 50109L))),
+            Set.of(50108L, 50109L));
 
     @BeforeEach
     void initialize() {
@@ -79,23 +89,16 @@ public abstract class PersonnelV2TestSupport extends BaseDbUnitTest {
         when(clock.now()).thenReturn(TODAY.atTime(12, 0));
         when(clock.ageOn(any(), any())).thenAnswer(call -> Period.between(call.getArgument(0), call.getArgument(1)).getYears());
         when(topologyService.getVacationRules()).thenReturn(new PersonnelDictTopologyService.VacationRules(2, 35, 7));
+        when(topologyService.loadSnapshot()).thenReturn(TOPOLOGY);
         when(topologyService.derivePlant(anyString())).thenAnswer(call -> switch ((String)call.getArgument(0)) {
             case "Niamey" -> null;
             case "Koulele", "Dibeilla" -> "PLANT_2";
             default -> "PLANT_1";
         });
-        when(topologyService.resolvePositionSection(anyLong(), anyString(), nullable(Long.class)))
-                .thenAnswer(call -> call.getArgument(2) != null ? call.getArgument(2)
-                        : Long.valueOf(50102L).equals(call.getArgument(0)) ? 50109L : call.getArgument(0));
         when(deptApi.getChildDeptList(anyLong())).thenAnswer(inv ->
                 Objects.equals(inv.getArgument(0), 50101L) ? SUBTREE_DEPTS : List.of());
         when(deptApi.getParentDeptList(anyLong())).thenReturn(List.of());
         when(deptApi.getDept(anyLong())).thenAnswer(call -> new DeptRespDTO().setId(call.getArgument(0)).setName("管道部").setParentId(50101L));
-        when(deptApi.getDeptListByNames(any())).thenReturn(List.of(
-                new DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L),
-                new DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L),
-                new DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L),
-                new DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L)));
     }
 
     @AfterEach
