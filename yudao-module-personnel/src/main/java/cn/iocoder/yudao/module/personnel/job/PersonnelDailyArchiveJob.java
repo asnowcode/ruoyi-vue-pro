@@ -45,12 +45,16 @@ public class PersonnelDailyArchiveJob implements JobHandler {
             if (archiveMapper.countByArchiveDate(today) > 0) {
                 return "ALREADY_ARCHIVED";
             }
+            var employees = employeeMapper.selectList(new LambdaQueryWrapper<PersonnelEmployeeDO>()
+                    .eq(PersonnelEmployeeDO::getEmploymentStatus, "ACTIVE").orderByAsc(PersonnelEmployeeDO::getId));
+            if (employees.isEmpty()) {
+                // 无在册员工的租户不归档，也不发“昨日归档缺失”告警，避免淹没真实缺失告警
+                return "NO_EMPLOYEES";
+            }
             if (archiveMapper.countByArchiveDate(today.minusDays(1)) == 0) {
                 log.warn("Personnel archive missing: tenantId={}, watDate={}", TenantContextHolder.getRequiredTenantId(), today.minusDays(1));
             }
             boolean late = !now.toLocalTime().isBefore(LocalTime.of(21, 5));
-            var employees = employeeMapper.selectList(new LambdaQueryWrapper<PersonnelEmployeeDO>()
-                    .eq(PersonnelEmployeeDO::getEmploymentStatus, "ACTIVE").orderByAsc(PersonnelEmployeeDO::getId));
             var names = new HashMap<Long, String[]>();
             var rows = new ArrayList<PersonnelDailyArchiveDO>();
             for (var employee : employees) {

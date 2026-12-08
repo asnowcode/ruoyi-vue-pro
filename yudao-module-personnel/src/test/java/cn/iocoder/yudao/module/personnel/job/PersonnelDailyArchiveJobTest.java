@@ -73,6 +73,7 @@ class PersonnelDailyArchiveJobTest extends PersonnelV2TestSupport {
     void emptyTenantSkipsArchiveWithoutMissingYesterdayNoise() {
         // R1 finding K：无人租户不得每半小时刷“归档缺失”告警，淹没真实告警
         var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
         var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(PersonnelDailyArchiveJob.class);
         logger.addAppender(appender);
         try {
