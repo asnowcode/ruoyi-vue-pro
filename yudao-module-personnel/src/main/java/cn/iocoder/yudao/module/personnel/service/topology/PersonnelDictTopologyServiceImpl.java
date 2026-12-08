@@ -31,13 +31,16 @@ public class PersonnelDictTopologyServiceImpl implements PersonnelDictTopologySe
 
     @Override
     public List<AreaTopology> getAreas() {
-        // infra_config 50101 is the single source of the area→plant mapping (design G2):
-        // plantCode is whatever the admin configured (null for Niamey), not a code-side map.
+        // infra_config 50101 is the single source of the area->plant mapping (design G2):
+        // Niamey must map to null (design line 437) and the five field areas must map to PLANT_1/PLANT_2 (DB CHECK).
+        // shortcut: stored personnel_employee.plant and pending transfer target_plant do not follow a later 50101 edit, add a backfill or derive dynamically if live plant reassignment is required
         List<AreaTopology> areas = parseList(AREAS_KEY, AreaTopology.class);
         Set<String> names = new HashSet<>();
         for (AreaTopology area : areas) {
             require(area != null && area.areaCode() != null && PersonnelScopeResolver.AREAS.contains(area.areaCode())
                     && names.add(area.areaCode())
+                    && ("Niamey".equals(area.areaCode()) ? area.plantCode() == null
+                            : "PLANT_1".equals(area.plantCode()) || "PLANT_2".equals(area.plantCode()))
                     && area.workLocations() != null && !area.workLocations().isEmpty()
                     && area.workLocations().stream().allMatch(StrUtil::isNotBlank)
                     && new HashSet<>(area.workLocations()).size() == area.workLocations().size(), AREAS_KEY);
