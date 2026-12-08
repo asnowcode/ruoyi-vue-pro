@@ -19,7 +19,8 @@ class PersonnelDailyArchiveJobTest extends PersonnelV2TestSupport {
     @Test
     void skipsBefore21AndAfterMidnightWithoutBackfillingYesterday() {
         insert("E1");
-        for (var time : List.of(TODAY.atStartOfDay(), TODAY.atTime(20, 59, 59), TODAY.plusDays(1).atStartOfDay())) {
+        for (var time : List.of(TODAY.atStartOfDay(), TODAY.atTime(20, 59, 59),
+                TODAY.plusDays(1).atStartOfDay(), TODAY.plusDays(1).atTime(0, 5))) {
             when(clock.now()).thenReturn(time);
             assertEquals("SKIPPED_OUT_OF_WINDOW", job.execute(null));
             assertEquals(0, archiveMapper.selectList().size());
@@ -80,5 +81,22 @@ class PersonnelDailyArchiveJobTest extends PersonnelV2TestSupport {
         when(clock.now()).thenReturn(TODAY.atTime(21, 30));
         assertEquals("ARCHIVED:2", job.execute(null)); assertEquals(2, archiveMapper.selectList().size());
         assertTrue(archiveMapper.selectList().stream().allMatch(row -> row.getIsLate()));
+    }
+
+    @Test
+    void archivesGracefullyWhenDepartmentLookupReturnsNull() {
+        var nonSection = insert("E1");
+        var section = insert("E2");
+        section.setDeptId(50108L); employeeMapper.updateById(section);
+        when(deptApi.getDept(nonSection.getDeptId())).thenReturn(null);
+        when(deptApi.getDept(50108L)).thenReturn(null);
+        when(deptApi.getParentDeptList(50108L)).thenReturn(List.of(new DeptRespDTO().setId(50102L).setName("生产部")));
+        when(clock.now()).thenReturn(TODAY.atTime(21, 0));
+        assertEquals("ARCHIVED:2", job.execute(null));
+        var rows = archiveMapper.selectList();
+        var nonSectionRow = rows.stream().filter(r -> nonSection.getId().equals(r.getEmployeeId())).findFirst().orElseThrow();
+        var sectionRow = rows.stream().filter(r -> section.getId().equals(r.getEmployeeId())).findFirst().orElseThrow();
+        assertEquals("", nonSectionRow.getDepartmentName()); assertNull(nonSectionRow.getSectionName());
+        assertEquals("生产部", sectionRow.getDepartmentName()); assertNull(sectionRow.getSectionName());
     }
 }

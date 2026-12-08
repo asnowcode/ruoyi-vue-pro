@@ -96,7 +96,7 @@ class PersonnelCodeNormalizeUtilsTest {
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {"   ", "123456", "12AB5678", "+123456", "+1234567890123456", "1234567890123", "++22712345678"})
+    @ValueSource(strings = {"   ", "123456", "12AB5678", "+123456", "+1234567890123456", "1234567890123", "++22712345678", "去GW48井队"})
     void invalidPhoneNumbersUseTheDedicatedError(String input) {
         var error = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> PersonnelCodeNormalizeUtils.normalizePhoneNo(input));

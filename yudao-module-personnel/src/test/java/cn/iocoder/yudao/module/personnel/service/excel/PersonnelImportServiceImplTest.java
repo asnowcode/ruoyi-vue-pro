@@ -270,4 +270,130 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         assertTrue(after.getUpdateTime().isAfter(oldTime));
     }
 
+    @Test
+    void edgeHeadersBlankRowsCorruptZipAndCommitWithOnlyParseErrors() throws Exception {
+        assertServiceException(() -> importService.previewImport(null), IMPORT_FILE_INVALID);
+        // Header-only workbook (0 data rows) is rejected
+        var headerOnly = file(List.of());
+        assertServiceException(() -> importService.previewImport(headerOnly), IMPORT_FILE_INVALID);
+        // Corrupted xlsx zip triggers non-ServiceException RuntimeException -> IMPORT_FILE_INVALID
+        var corruptZip = new MockMultipartFile("file", "bad.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                new byte[]{'P', 'K', 3, 4, 0, 1, 2, 3, 4, 5});
+        assertServiceException(() -> importService.previewImport(corruptZip), IMPORT_FILE_INVALID);
+        // Two header rows with fewer than 25 columns -> IMPORT_FILE_INVALID
+        var narrowOut = new ByteArrayOutputStream();
+        FesodSheet.write(narrowOut).head(List.of(List.of("*国籍", "*Nationality"), List.of("*英文姓名", "*English Name")))
+                .sheet().doWrite(List.of(List.of("Chinese", "Zhang San")));
+        assertServiceException(() -> importService.previewImport(new MockMultipartFile("file", "narrow.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", narrowOut.toByteArray())), IMPORT_FILE_INVALID);
+        // 25 columns with one unknown header -> IMPORT_FILE_INVALID
+        var badHeaderOut = new ByteArrayOutputStream();
+        var badHeaders = new ArrayList<>(IntStream.range(0, 25).mapToObj(i -> List.of(
+                RosterGeneralExcelAdapter.CHINESE_HEADERS.get(i), RosterGeneralExcelAdapter.ENGLISH_HEADERS.get(i))).toList());
+        badHeaders.set(24, List.of("未知列", "Unknown Column"));
+        FesodSheet.write(badHeaderOut).head(badHeaders).sheet().doWrite(List.of(row("E1")));
+        assertServiceException(() -> importService.previewImport(new MockMultipartFile("file", "bad-header.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", badHeaderOut.toByteArray())), IMPORT_FILE_INVALID);
+        // English-only duplicate header rows + blank row inside sheet are accepted cleanly
+        var enOut = new ByteArrayOutputStream();
+        var enHeaders = IntStream.range(0, 25).mapToObj(i -> List.of(
+                RosterGeneralExcelAdapter.ENGLISH_HEADERS.get(i), RosterGeneralExcelAdapter.ENGLISH_HEADERS.get(i))).toList();
+        var blankRow = new ArrayList<Object>(Collections.nCopies(25, ""));
+        FesodSheet.write(enOut).head(enHeaders).sheet().doWrite(List.of(blankRow, row("E1")));
+        var enPreview = importService.previewImport(new MockMultipartFile("file", "en.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", enOut.toByteArray()));
+        assertTrue(enPreview.isValid(), enPreview.getErrors().toString());
+        assertEquals(1, enPreview.getCreateCount());
+        // Commit where every row fails during parse (empty rows list -> empty employeeNos & passports)
+        var parseOnlyBad = row("E9"); parseOnlyBad.set(5, "0");
+        var parseBadFile = file(List.of(parseOnlyBad));
+        var parseBadPreview = importService.previewImport(parseBadFile);
+        assertFalse(parseBadPreview.isValid());
+        assertServiceException(() -> importService.commitImport(parseBadFile, parseBadPreview.getFileSha256()), IMPORT_CONFLICT_UNRESOLVED);
+    }
+
+    @Test
+    void rowValidationCoversMissingKeysUnknownDeptNonChildSectionChineseNameAreaMismatchAndDbPassportDup() throws Exception {
+        // Seed an existing employee in Niamey (plant = null) and another with passport P_EXIST
+        var niameyReq = request("EN1"); niameyReq.setArea("Niamey"); niameyReq.setWorkLocation("Niamey Office");
+        var niameySaved = employeeMapper.selectById(service.createEmployee(niameyReq));
+        var otherExisting = insert("EOTHER");
+
+        var blankEmpNo = row(" "); blankEmpNo.set(10, " "); // null employeeNo + null passportNo
+        var unknownDept = row("EU1"); unknownDept.set(0, "不存在部门");
+        var wrongParentSection = row("ES1"); wrongParentSection.set(0, "生产部"); wrongParentSection.set(1, "管道部");
+        var missingChinese = row("EC1"); missingChinese.set(3, " "); // Chinese without chineseName
+        var badArea = row("EA1"); badArea.set(14, "Goumeri"); badArea.set(15, "BadLoc");
+        doThrow(cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(EMPLOYEE_AREA_LOCATION_MISMATCH))
+                .when(topologyService).validateAreaLocation("Goumeri", "BadLoc");
+
+        var errPreview = importService.previewImport(file(List.of(blankEmpNo, unknownDept, wrongParentSection, missingChinese, badArea)));
+        assertFalse(errPreview.isValid());
+        var codes = errPreview.getErrors().stream().map(i -> i.getCode()).collect(java.util.stream.Collectors.toSet());
+        assertTrue(codes.containsAll(Set.of("IMPORT_ROW_INVALID", "EMPLOYEE_POSITION_SECTION_MISMATCH",
+                "EMPLOYEE_CHINESE_NAME_REQUIRED", "EMPLOYEE_AREA_LOCATION_MISMATCH")), codes.toString());
+
+        // Update existing Niamey employee (null plant branch on update + own passport no warning)
+        // plus new Chinese employee without China ID whose passport collides with existing DB row (warning)
+        var updateNiamey = row("EN1"); updateNiamey.set(14, "Niamey"); updateNiamey.set(15, "Niamey Office");
+        updateNiamey.set(10, niameySaved.getPassportNo()); updateNiamey.set(24, "Real data overwrite");
+        var chinesePassportOnly = row("ECN2"); chinesePassportOnly.set(10, otherExisting.getPassportNo());
+        var okFile = file(List.of(updateNiamey, chinesePassportOnly));
+        var okPreview = importService.previewImport(okFile);
+        assertTrue(okPreview.isValid(), okPreview.getErrors().toString());
+        assertEquals(1, okPreview.getCreateCount());
+        assertEquals(1, okPreview.getUpdateCount());
+        assertEquals(1, okPreview.getWarnings().size());
+        assertEquals("PASSPORT_DUPLICATE", okPreview.getWarnings().getFirst().getCode());
+        assertEquals(4, okPreview.getWarnings().getFirst().getRowIndex());
+        var committed = importService.commitImport(okFile, okPreview.getFileSha256());
+        assertEquals(1, committed.getCreatedCount());
+        assertEquals(1, committed.getUpdatedCount());
+        var reloadedNiamey = employeeMapper.selectById(niameySaved.getId());
+        assertNull(reloadedNiamey.getPlant());
+        assertEquals("Real data overwrite", reloadedNiamey.getRemarks());
+    }
+
+    @Test
+    void importsCleanedThreeHundredFortyRowFixture() throws Exception {
+        byte[] bytes;
+        try (var stream = getClass().getResourceAsStream("/excel/roster_production_340.xlsx")) {
+            assertNotNull(stream);
+            bytes = stream.readAllBytes();
+        }
+        stubAllSeedDepartments();
+        var fixture = new MockMultipartFile("file", "roster_v2_340.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes);
+        var preview = importService.previewImport(fixture);
+        assertTrue(preview.isValid(), "Errors: " + preview.getErrors().stream().limit(10).toList());
+        assertEquals(340, preview.getCreateCount());
+        var commit = importService.commitImport(fixture, preview.getFileSha256());
+        assertEquals(340, commit.getCreatedCount());
+    }
+
+    private void stubAllSeedDepartments() {
+        when(deptApi.getDeptListByNames(any())).thenReturn(List.of(
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50104L).setName("营地部").setParentId(50101L),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50105L).setName("作业部").setParentId(50101L),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50106L).setName("承包商").setParentId(50101L),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50107L).setName("管理层").setParentId(50102L),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50110L).setName("电站路").setParentId(50102L),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50111L).setName("工程师路").setParentId(50102L)));
+        when(deptApi.getDept(anyLong())).thenAnswer(call -> {
+            long id = call.getArgument(0);
+            if (id >= 50107L && id <= 50111L) {
+                return new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(id).setName("Section-" + id).setParentId(50102L);
+            }
+            if (id == 50106L) {
+                return new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(id).setName("承包商").setParentId(50101L);
+            }
+            return new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(id).setName("管道部").setParentId(50101L);
+        });
+    }
+
 }

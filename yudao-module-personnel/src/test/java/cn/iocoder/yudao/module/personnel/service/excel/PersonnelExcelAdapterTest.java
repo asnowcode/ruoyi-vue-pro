@@ -37,4 +37,42 @@ class PersonnelExcelAdapterTest {
         assertEquals("PURE_CONTRACTOR", adapter.adapt(Map.of("*人员类别", "纯承包商")).getPersonnelType());
         assertEquals("UNKNOWN_TYPE", adapter.adapt(Map.of("*人员类别", "UNKNOWN_TYPE")).getPersonnelType());
     }
+
+    @Test
+    void parsesAllThreeHundredFortyRowsFromRosterFixture() throws Exception {
+        var adapter = new RosterGeneralExcelAdapter();
+        var headers = new java.util.LinkedHashMap<Integer, java.util.List<String>>();
+        var employees = new java.util.ArrayList<cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO>();
+        try (var stream = getClass().getResourceAsStream("/excel/roster_production_340.xlsx")) {
+            assertNotNull(stream, "roster_v2_340.xlsx fixture must exist");
+            org.apache.fesod.sheet.FesodSheet.read(stream, new org.apache.fesod.sheet.read.listener.ReadListener<Map<Integer, String>>() {
+                private int headerRows;
+
+                @Override
+                public void invoke(Map<Integer, String> cells, org.apache.fesod.sheet.context.AnalysisContext context) {
+                    if (cells.values().stream().allMatch(cn.hutool.core.util.StrUtil::isBlank)) {
+                        return;
+                    }
+                    if (headerRows < 2 && adapter.isHeader(cells)) {
+                        cells.forEach((col, name) -> headers.computeIfAbsent(col, k -> new java.util.ArrayList<>()).add(name));
+                        headerRows++;
+                        return;
+                    }
+                    var raw = new java.util.LinkedHashMap<String, String>();
+                    headers.forEach((col, names) -> names.forEach(name -> raw.put(name, cells.get(col))));
+                    employees.add(adapter.adapt(raw));
+                }
+
+                @Override
+                public void doAfterAllAnalysed(org.apache.fesod.sheet.context.AnalysisContext context) { }
+            }).autoCloseStream(true).headRowNumber(0).sheet().doRead();
+        }
+        assertEquals(25, headers.size());
+        assertEquals(340, employees.size());
+        assertEquals(java.util.Set.of("Goumeri", "Sokor", "Jaouro", "Dibeilla", "Koulele", "Niamey"),
+                employees.stream().map(e -> e.getArea()).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(java.util.Set.of("ON_DUTY_DAY", "ON_DUTY_NIGHT", "ON_LEAVE", "ON_HOLD"),
+                employees.stream().map(e -> e.getDutyStatus()).collect(java.util.stream.Collectors.toSet()));
+        assertTrue(employees.stream().anyMatch(e -> "Chinese".equals(e.getNationality()) && e.getPassportNo() != null));
+    }
 }

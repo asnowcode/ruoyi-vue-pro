@@ -38,6 +38,9 @@ class PersonnelTransferControllerTest extends BaseMockitoUnitTest {
         assertEquals("/personnel/transfer", PersonnelTransferController.class.getAnnotation(RequestMapping.class).value()[0]);
         var routes = new HashSet<String>();
         for (var method : PersonnelTransferController.class.getDeclaredMethods()) {
+            if (method.isSynthetic()) {
+                continue;
+            }
             var auth = method.getAnnotation(PreAuthorize.class); assertNotNull(auth);
             for (var annotation : method.getAnnotations()) {
                 String path = annotation instanceof GetMapping get ? get.value()[0]

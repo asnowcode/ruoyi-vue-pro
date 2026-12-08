@@ -39,5 +39,8 @@ class PersonnelMenuDictInitTest {
         assertTrue(PersonnelDutyStatusEnum.ON_DUTY_NIGHT.isOnDuty());
         assertFalse(PersonnelDutyStatusEnum.ON_LEAVE.isOnDuty());
         assertFalse(PersonnelDutyStatusEnum.ON_HOLD.isOnDuty());
+        var matcher = java.util.regex.Pattern.compile("\\((500\\d{2}),").matcher(sql);
+        assertFalse(matcher.find(), "Personnel seed must never touch task-workbench 50001..50099 IDs");
+        assertTrue(sql.contains("BETWEEN 50101 AND 50199"));
     }
 }

@@ -18,10 +18,31 @@ class PersonnelEmployeeExportTest extends PersonnelV2TestSupport {
         var request = new PersonnelEmployeePageReqVO(); request.setPageSize(1); request.setPageNo(99);
         var response = new MockHttpServletResponse(); service.exportRoster(request, response);
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(response.getContentAsByteArray()))) {
-            assertEquals(106, workbook.getSheetAt(0).getLastRowNum());
+            var sheet = workbook.getSheetAt(0);
+            assertEquals(106, sheet.getLastRowNum());
+            assertEquals(25, sheet.getRow(0).getLastCellNum());
+            assertEquals("*所属部门", sheet.getRow(0).getCell(0).getStringCellValue());
+            assertEquals("*Department", sheet.getRow(1).getCell(0).getStringCellValue());
+            assertEquals("PE1", sheet.getRow(2).getCell(10).getStringCellValue());
+            assertEquals("1974-12-08", sheet.getRow(2).getCell(6).getStringCellValue());
+            assertEquals("+22712345678", sheet.getRow(2).getCell(12).getStringCellValue());
         }
         scope(true, Set.of(), Set.of(), true);
         assertServiceException(() -> service.exportRoster(request, new MockHttpServletResponse()), EMPLOYEE_SUPERVISOR_EXPORT_DENIED);
+    }
+
+    @Test
+    void templateContainsOnlyTwoBilingualHeaderRows() throws Exception {
+        var response = new MockHttpServletResponse();
+        cn.iocoder.yudao.module.personnel.service.excel.PersonnelEmployeeExportUtils.writeTemplate(response);
+        try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(response.getContentAsByteArray()))) {
+            var sheet = workbook.getSheetAt(0);
+            assertEquals(1, sheet.getLastRowNum());
+            assertEquals(25, sheet.getRow(0).getLastCellNum());
+            assertEquals(25, sheet.getRow(1).getLastCellNum());
+            assertEquals("*所属部门", sheet.getRow(0).getCell(0).getStringCellValue());
+            assertEquals("*Department", sheet.getRow(1).getCell(0).getStringCellValue());
+        }
     }
     @Test
     void exportRejectsMoreThanTenThousandRowsBeforeWritingResponse() {

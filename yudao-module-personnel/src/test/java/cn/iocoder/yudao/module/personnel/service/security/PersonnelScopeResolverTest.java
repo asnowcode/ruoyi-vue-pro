@@ -130,7 +130,30 @@ class PersonnelScopeResolverTest extends BaseMockitoUnitTest {
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(null);
             assertSame(PersonnelScope.NONE, resolver.resolve());
+            security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(new LoginUser().setUserType(UserTypeEnum.ADMIN.getValue()));
+            assertSame(PersonnelScope.NONE, resolver.resolve());
+            security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(new LoginUser().setId(7L).setUserType(UserTypeEnum.MEMBER.getValue()));
+            assertSame(PersonnelScope.NONE, resolver.resolve());
             verifyNoInteractions(permissionApi, deptApi);
+        }
+    }
+
+    @Test
+    void invalidDeptInfoAndNullDeptResponsesFailSafely() {
+        LoginUser user = new LoginUser().setId(7L).setUserType(UserTypeEnum.ADMIN.getValue())
+                .setInfo(Map.of(LoginUser.INFO_KEY_DEPT_ID, "not-a-number"));
+        when(permissionApi.hasAnyRoles(eq(7L), any(String.class))).thenAnswer(invocation ->
+                List.of("personnel_plant1_maintainer", "personnel_field_supervisor").contains(invocation.getArgument(1)));
+        when(deptApi.getChildDeptList(50102L)).thenReturn(null);
+        when(permissionApi.getDeptDataPermission(7L)).thenReturn(
+                new cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO().setDeptIds(null));
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(user);
+            PersonnelScope scope = resolver.resolve();
+            assertTrue(scope.canRead(50102L, "PLANT_1", "Goumeri", "OWN_DIRECT"));
+            assertFalse(scope.canRead(50103L, "PLANT_1", "Goumeri", "OWN_DIRECT"));
+            assertTrue(scope.writeScope().isEmpty());
+            assertFalse(scope.canExport());
         }
     }
 }

@@ -25,6 +25,9 @@ class PersonnelEmployeeControllerTest extends BaseMockitoUnitTest {
         var summary = new PersonnelSummaryRespVO(); summary.setTotalActiveCount(15);
         when(employeeService.getSummary(50102L, "PLANT_1", "Goumeri")).thenReturn(summary);
         assertSame(summary, controller.getSummary(50102L, "PLANT_1", "Goumeri").getData());
+        assertEquals(Set.of("onDutyCount", "totalActiveCount", "pendingTransferCount", "overdueTransferCount", "plants", "areas"),
+                Arrays.stream(PersonnelSummaryRespVO.class.getDeclaredFields()).filter(f -> !f.isSynthetic())
+                        .map(java.lang.reflect.Field::getName).collect(java.util.stream.Collectors.toSet()));
         var file = new MockMultipartFile("file", new byte[]{1}); var preview = new PersonnelImportPreviewRespVO();
         when(importService.previewImport(file)).thenReturn(preview);
         assertSame(preview, controller.previewImport(file).getData());
@@ -37,6 +40,9 @@ class PersonnelEmployeeControllerTest extends BaseMockitoUnitTest {
         var methods = PersonnelEmployeeController.class.getDeclaredMethods();
         var paths = new HashSet<String>();
         for (var method : methods) {
+            if (method.isSynthetic()) {
+                continue;
+            }
             assertNotNull(method.getAnnotation(PreAuthorize.class));
             for (var annotation : method.getAnnotations()) {
                 if (annotation instanceof org.springframework.web.bind.annotation.GetMapping get) { paths.addAll(List.of(get.value())); }

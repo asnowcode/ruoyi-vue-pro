@@ -252,4 +252,13 @@ class PersonnelTransferServiceImplTest extends PersonnelV2TestSupport {
         assertEquals("Workshop", employeeMapper.selectById(employee.getId()).getWorkLocation());
         verify(notifyApi).sendSingleMessageToAdmin(any());
     }
+
+    @Test
+    void handleRejectsTransferWhoseEmployeeWasDeleted() {
+        var employee = insert("E1"); var row = pending(employee);
+        employeeMapper.deleteById(employee.getId());
+        assertServiceException(() -> transfers.acceptTransfer(accept(row.getId())), EMPLOYEE_NOT_EXISTS);
+        assertEquals("PENDING", transferMapper.selectById(row.getId()).getStatus());
+        verifyNoInteractions(notifyApi);
+    }
 }

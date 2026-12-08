@@ -64,22 +64,60 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
         assertThrows(ServiceException.class, () -> service.resolvePositionSection(50102L, "Supervisor", 50110L));
         assertEquals(50110L, service.resolvePositionSection(50102L, "Electrical Technician", 50110L));
         assertThrows(ServiceException.class, () -> service.resolvePositionSection(50102L, "Unknown", null));
+        assertEquals(50108L, service.resolvePositionSection(50108L, "Supervisor", null));
         assertEquals(50103L, service.resolvePositionSection(50103L, "Free text", null));
+        assertEquals(50103L, service.resolvePositionSection(50103L, "Free text", 50103L));
+        assertThrows(ServiceException.class, () -> service.resolvePositionSection(50103L, "Free text", 50104L));
         assertEquals(new PersonnelDictTopologyService.VacationRules(2, 35, 7), service.getVacationRules());
     }
 
     @Test
     void invalidAndIncompleteConfigurationFailsClosed() {
-        when(configApi.getConfigValueByKey(AREAS_KEY)).thenReturn("[]", "invalid", "[{\"areaCode\":\"Niamey\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\"Office\"]}]");
-        for (int i = 0; i < 3; i++) {
-            assertThrows(IllegalStateException.class, service::getAreas);
+        when(configApi.getConfigValueByKey(AREAS_KEY)).thenReturn(
+                null, "[]", "invalid", "[null]",
+                "[{\"areaCode\":null,\"plantCode\":\"PLANT_1\",\"workLocations\":[\"A\"]}]",
+                "[{\"areaCode\":\"Unknown\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\"A\"]}]",
+                "[{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\"A\"]},{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\"B\"]}]",
+                "[{\"areaCode\":\"Niamey\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\"Office\"]}]",
+                "[{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":null}]",
+                "[{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":[]}]",
+                "[{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\" \"]}]",
+                "[{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\"A\",\"A\"]}]",
+                "[{\"areaCode\":\"Goumeri\",\"plantCode\":\"PLANT_1\",\"workLocations\":[\"A\"]}]");
+        for (int i = 0; i < 13; i++) {
+            assertThrows(IllegalStateException.class, service::getAreas, "area case " + i);
         }
-        when(configApi.getConfigValueByKey(POSITIONS_KEY)).thenReturn("[]");
+        when(deptApi.getChildDeptList(50102L)).thenReturn(null);
+        when(configApi.getConfigValueByKey(POSITIONS_KEY)).thenReturn(
+                "[{\"positionName\":\"Operator\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108]}]");
         assertThrows(IllegalStateException.class, service::getPositions);
-        when(configApi.getConfigValueByKey(VACATION_KEY)).thenReturn(null, "{\"chineseMonths\":2}", "{\"chineseMonths\":0,\"nonChineseDays\":35,\"warningLeadDays\":7}");
+        assertEquals(50103L, service.resolvePositionSection(50103L, "Free text", null));
+
+        when(deptApi.getChildDeptList(50102L)).thenReturn(List.of(section(50108L, "运行路"), new DeptRespDTO().setId(50199L).setParentId(50101L).setName("其他")));
+        when(configApi.getConfigValueByKey(POSITIONS_KEY)).thenReturn(
+                "[]", "[null]",
+                "[{\"positionName\":\"Operator\",\"deptId\":50103,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108]}]",
+                "[{\"positionName\":\" \",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108]}]",
+                "[{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108]},{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108]}]",
+                "[{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":null}]",
+                "[{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[]}]",
+                "[{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50199,\"allowedSectionDeptIds\":[50199]}]",
+                "[{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50109,\"allowedSectionDeptIds\":[50108]}]",
+                "[{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108,50108]}]");
+        for (int i = 0; i < 10; i++) {
+            assertThrows(IllegalStateException.class, service::getPositions, "position case " + i);
+        }
+
+        when(configApi.getConfigValueByKey(VACATION_KEY)).thenReturn(
+                null, "invalid",
+                "{\"chineseMonths\":2}",
+                "{\"chineseMonths\":0,\"nonChineseDays\":35,\"warningLeadDays\":7}",
+                "{\"chineseMonths\":2,\"nonChineseDays\":0,\"warningLeadDays\":7}",
+                "{\"chineseMonths\":2,\"nonChineseDays\":35,\"warningLeadDays\":-1}");
         assertEquals(new PersonnelDictTopologyService.VacationRules(2, 35, 7), service.getVacationRules());
-        assertThrows(IllegalStateException.class, service::getVacationRules);
-        assertThrows(IllegalStateException.class, service::getVacationRules);
+        for (int i = 0; i < 5; i++) {
+            assertThrows(IllegalStateException.class, service::getVacationRules, "vacation case " + i);
+        }
     }
 
     @Test
