@@ -16,7 +16,7 @@ HEALTH_CHECK_URL=http://127.0.0.1:48080/actuator/health/
 # heapError 存放路径
 HEAP_ERROR_PATH=$BASE_PATH/heapError
 # JVM 参数
-JAVA_OPS="-Xms512m -Xmx512m -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=$HEAP_ERROR_PATH"
+JAVA_OPS="-Xms512m -Xmx512m -Duser.timezone=Africa/Niamey -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=$HEAP_ERROR_PATH"
 
 # SkyWalking Agent 配置
 #export SW_AGENT_NAME=$SERVER_NAME

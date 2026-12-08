@@ -59,10 +59,10 @@ services:
       TZ: Africa/Niamey
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       JAVA_OPTS: ${JAVA_OPTS:--Xms512m -Xmx1024m -Duser.timezone=Africa/Niamey -Djava.security.egd=file:/dev/./urandom}
-      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_URL: jdbc:postgresql://postgres:5432/${PG_DATABASE:-ruoyi-vue-pro}
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_URL: jdbc:postgresql://postgres:5432/${PG_DATABASE:-ruoyi-vue-pro}?options=-c%20TimeZone=Africa/Niamey
       SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_USERNAME: ${PG_USER:-yudao}
       SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_PASSWORD: ${PG_PASSWORD}
-      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_SLAVE_URL: jdbc:postgresql://postgres:5432/${PG_DATABASE:-ruoyi-vue-pro}
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_SLAVE_URL: jdbc:postgresql://postgres:5432/${PG_DATABASE:-ruoyi-vue-pro}?options=-c%20TimeZone=Africa/Niamey
       SPRING_DATASOURCE_DYNAMIC_DATASOURCE_SLAVE_USERNAME: ${PG_USER:-yudao}
       SPRING_DATASOURCE_DYNAMIC_DATASOURCE_SLAVE_PASSWORD: ${PG_PASSWORD}
       # Spring Boot 4.x (master-jdk25) 使用 SPRING_DATA_REDIS_*
