@@ -1,0 +1,84 @@
+package cn.iocoder.yudao.module.personnel.job;
+
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.personnel.PersonnelV2TestSupport;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelScope;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+import java.time.*;
+import java.util.List;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+@Import(PersonnelDailyArchiveJob.class)
+class PersonnelDailyArchiveJobTest extends PersonnelV2TestSupport {
+    @Resource private PersonnelDailyArchiveJob job;
+
+    @Test
+    void skipsBefore21AndAfterMidnightWithoutBackfillingYesterday() {
+        insert("E1");
+        for (var time : List.of(TODAY.atStartOfDay(), TODAY.atTime(20, 59, 59), TODAY.plusDays(1).atStartOfDay())) {
+            when(clock.now()).thenReturn(time);
+            assertEquals("SKIPPED_OUT_OF_WINDOW", job.execute(null));
+            assertEquals(0, archiveMapper.selectList().size());
+        }
+    }
+
+    @Test
+    void archivesAllActiveWithoutLoginOrReadScopeAndSameDayRerunIsImmutable() {
+        var first = insert("E1"); insert("E2"); var third = insert("E3");
+        service.demobilizeEmployee(third.getId());
+        first.setDeptId(50108L); first.setDutyStatus("ON_LEAVE"); employeeMapper.updateById(first);
+        when(deptApi.getDept(50108L)).thenReturn(new DeptRespDTO().setId(50108L).setName("运行路"));
+        when(deptApi.getParentDeptList(50108L)).thenReturn(List.of(new DeptRespDTO().setId(50102L).setName("生产部")));
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        when(scopeResolver.resolve()).thenReturn(PersonnelScope.NONE);
+        assertTrue(employeeMapper.selectList().isEmpty());
+        when(clock.now()).thenReturn(TODAY.atTime(21, 0));
+        assertEquals("ARCHIVED:2", job.execute(null));
+        var rows = archiveMapper.selectList(); assertEquals(2, rows.size());
+        var row = rows.stream().filter(value -> first.getId().equals(value.getEmployeeId())).findFirst().orElseThrow();
+        assertEquals(TODAY, row.getArchiveDate()); assertEquals(52, row.getAgeOnDate());
+        assertEquals("生产部", row.getDepartmentName()); assertEquals("运行路", row.getSectionName());
+        assertEquals("ON_LEAVE", row.getDutyStatus()); assertFalse(row.getIsLate());
+        assertEquals(TODAY.atTime(21, 0), row.getCapturedAt()); assertEquals(1L, row.getTenantId());
+        assertNotEquals(first.getId(), row.getId());
+        when(clock.now()).thenReturn(TODAY.atTime(23, 30));
+        assertEquals("ALREADY_ARCHIVED", job.execute(null)); assertEquals(rows, archiveMapper.selectList());
+        TenantContextHolder.setTenantId(2L);
+        assertEquals("ARCHIVED:0", job.execute(null)); assertTrue(archiveMapper.selectList().isEmpty());
+        TenantContextHolder.setTenantId(1L);
+        when(clock.now()).thenReturn(TODAY.plusDays(1).atTime(21, 30));
+        assertEquals("ARCHIVED:2", job.execute(null));
+        assertEquals(4, archiveMapper.selectList().size());
+        assertTrue(archiveMapper.selectList().stream().filter(value -> value.getArchiveDate().equals(TODAY.plusDays(1)))
+                .allMatch(value -> value.getIsLate() && value.getAgeOnDate() == 52));
+    }
+
+    @Test
+    void fiveMinuteBoundaryMarksLateAndUsesCapturedWatDate() {
+        insert("E1");
+        when(clock.now()).thenReturn(TODAY.atTime(21, 4, 59));
+        assertEquals("ARCHIVED:1", job.execute(null)); assertFalse(archiveMapper.selectList().getFirst().getIsLate());
+        when(clock.now()).thenReturn(TODAY.plusDays(1).atTime(21, 5));
+        assertEquals("ARCHIVED:1", job.execute(null));
+        assertTrue(archiveMapper.selectList().stream().filter(value -> value.getArchiveDate().equals(TODAY.plusDays(1)))
+                .findFirst().orElseThrow().getIsLate());
+    }
+
+    @Test
+    void failedBatchRollsBackAllRowsAndNextScheduledRunCanRetry() {
+        insert("E1"); var second = insert("E2");
+        second.setBirthDate(LocalDate.of(1980, 1, 1)); employeeMapper.updateById(second);
+        when(clock.now()).thenReturn(TODAY.atTime(21, 0));
+        when(clock.ageOn(second.getBirthDate(), TODAY)).thenReturn(null);
+        assertThrows(RuntimeException.class, () -> job.execute(null));
+        assertEquals(0, archiveMapper.selectList().size());
+        when(clock.ageOn(second.getBirthDate(), TODAY)).thenReturn(46);
+        when(clock.now()).thenReturn(TODAY.atTime(21, 30));
+        assertEquals("ARCHIVED:2", job.execute(null)); assertEquals(2, archiveMapper.selectList().size());
+        assertTrue(archiveMapper.selectList().stream().allMatch(row -> row.getIsLate()));
+    }
+}
