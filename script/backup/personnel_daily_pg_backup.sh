@@ -36,7 +36,8 @@ mv -- "$tmp_file" "$BACKUP_DIR/daily/$backup_name"
 
 for destination in "$BACKUP_DIR" "$NAS_MOUNT_DIR"; do
     if [[ "$backup_date" == *-01 ]]; then
-        cp -- "$destination/daily/$backup_name" "$destination/monthly/personnel-${backup_date%-*}.dump"
+        cp -- "$destination/daily/$backup_name" "$destination/monthly/.personnel.tmp"
+        mv -- "$destination/monthly/.personnel.tmp" "$destination/monthly/personnel-${backup_date%-*}.dump"
     fi
     find "$destination/daily" -maxdepth 1 -type f -name 'personnel-????-??-??.dump' -mtime +29 -delete
     # ISO month names sort chronologically; retain the latest twelve snapshots.

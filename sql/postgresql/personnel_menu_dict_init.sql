@@ -102,24 +102,25 @@ INSERT INTO infra_job (id, name, status, handler_name, handler_param, cron_expre
 VALUES (50102, '人员每日归档', 1, 'personnelDailyArchiveJob', NULL, '0 0,30 21,22,23 * * ?', 0, 0, 0,
         'admin', CURRENT_TIMESTAMP, 'admin', CURRENT_TIMESTAMP, 0);
 
+-- Tenant 1 is the company tenant: system_dept/system_role/system_role_menu are tenant-filtered.
 INSERT INTO system_dept (id, name, parent_id, sort, status, tenant_id)
 VALUES
-    (50101, '尼日尔公司', 0, 1, 0, 0),
-    (50102, '生产部', 50101, 1, 0, 0),
-    (50103, '管道部', 50101, 2, 0, 0),
-    (50104, '营地部', 50101, 3, 0, 0),
-    (50105, '作业部', 50101, 4, 0, 0),
-    (50106, '承包商', 50101, 5, 0, 0),
-    (50107, '管理层', 50102, 1, 0, 0),
-    (50108, '运行路', 50102, 2, 0, 0),
-    (50109, '维护路', 50102, 3, 0, 0),
-    (50110, '电站路', 50102, 4, 0, 0),
-    (50111, '工程师路', 50102, 5, 0, 0)
+    (50101, '尼日尔公司', 0, 1, 0, 1),
+    (50102, '生产部', 50101, 1, 0, 1),
+    (50103, '管道部', 50101, 2, 0, 1),
+    (50104, '营地部', 50101, 3, 0, 1),
+    (50105, '作业部', 50101, 4, 0, 1),
+    (50106, '承包商', 50101, 5, 0, 1),
+    (50107, '管理层', 50102, 1, 0, 1),
+    (50108, '运行路', 50102, 2, 0, 1),
+    (50109, '维护路', 50102, 3, 0, 1),
+    (50110, '电站路', 50102, 4, 0, 1),
+    (50111, '工程师路', 50102, 5, 0, 1)
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, parent_id = EXCLUDED.parent_id,
-    sort = EXCLUDED.sort, status = 0, deleted = 0, tenant_id = 0, update_time = CURRENT_TIMESTAMP;
+    sort = EXCLUDED.sort, status = 0, deleted = 0, tenant_id = 1, update_time = CURRENT_TIMESTAMP;
 
 INSERT INTO system_role (id, name, code, sort, data_scope, status, type, tenant_id)
-SELECT id, name, code, sort, 1, 0, 2, 0
+SELECT id, name, code, sort, 1, 0, 2, 1
 FROM (VALUES
     (50101, '人员管理员', 'personnel_admin', 1),
     (50102, '一厂维护人', 'personnel_plant1_maintainer', 2),
@@ -135,12 +136,11 @@ FROM (VALUES
     (50112, '现场监督', 'personnel_field_supervisor', 12)
 ) AS seed(id, name, code, sort)
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, code = EXCLUDED.code,
-    sort = EXCLUDED.sort, status = 0, deleted = 0, tenant_id = 0, update_time = CURRENT_TIMESTAMP;
+    sort = EXCLUDED.sort, status = 0, deleted = 0, tenant_id = 1, update_time = CURRENT_TIMESTAMP;
 
--- Role-menu relation IDs are platform IDs; ownership is the menu_id range.
-LOCK TABLE system_role_menu IN EXCLUSIVE MODE;
+-- Role-menu IDs come from the sequence RoleMenuDO uses, so app inserts never collide.
 INSERT INTO system_role_menu (id, role_id, menu_id, tenant_id)
-SELECT (SELECT COALESCE(MAX(id), 0) FROM system_role_menu) + ROW_NUMBER() OVER (ORDER BY r.id, m.id),
+SELECT nextval('system_role_menu_seq'),
        r.id, m.id, r.tenant_id
 FROM system_role r CROSS JOIN system_menu m
 WHERE r.id BETWEEN 50101 AND 50112 AND r.code LIKE 'personnel\_%' ESCAPE '\'
