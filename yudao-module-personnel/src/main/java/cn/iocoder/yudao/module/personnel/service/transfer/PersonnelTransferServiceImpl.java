@@ -177,7 +177,7 @@ public class PersonnelTransferServiceImpl implements PersonnelTransferService {
                         throw exception(TRANSFER_EMPLOYEE_NOT_ACTIVE);
                     }
                     topologyService.validateAreaLocation(transfer.getTargetArea(), transfer.getTargetWorkLocation());
-                    employeeMapper.update(null, new LambdaUpdateWrapper<PersonnelEmployeeDO>()
+                    employeeMapper.update(new PersonnelEmployeeDO(), new LambdaUpdateWrapper<PersonnelEmployeeDO>()
                             .eq(PersonnelEmployeeDO::getId, employee.getId())
                             .set(PersonnelEmployeeDO::getArea, transfer.getTargetArea())
                             .set(PersonnelEmployeeDO::getWorkLocation, transfer.getTargetWorkLocation())
