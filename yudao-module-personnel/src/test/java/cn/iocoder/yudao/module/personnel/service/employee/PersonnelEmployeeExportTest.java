@@ -112,9 +112,7 @@ class PersonnelEmployeeExportTest extends PersonnelV2TestSupport {    @Test
             }
         };
         cn.iocoder.yudao.module.personnel.service.excel.PersonnelEmployeeExportUtils.writeTemplate(response);
-        // the filename is UTF-8 percent-encoded by the house helper
-        assertTrue(response.getHeader("Content-Disposition").startsWith("attachment;filename="));
-        assertTrue(response.getHeader("Content-Disposition").endsWith(".xlsx"));
+        assertTrue(response.getHeader("Content-Disposition").contains("人员花名册.xlsx"));
         assertEquals("application/vnd.ms-excel;charset=UTF-8", response.getContentType());
     }
 

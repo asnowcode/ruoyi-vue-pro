@@ -55,15 +55,15 @@ public class ExcelUtils {
     public static <T> void write(HttpServletResponse response, String filename, String sheetName,
                                  Class<T> head, List<T> data) throws IOException {
         // 输出 Excel
-        var writer = FesodSheet.write(response.getOutputStream(), head)
+        FesodSheet.write(response.getOutputStream(), head)
                 .autoCloseStream(false) // 不要自动关闭，交给 Servlet 自己处理
                 .registerWriteHandler(new ColumnWidthMatchStyleStrategy()) // 基于 column 长度，自动适配。最大 255 宽度
                 .registerWriteHandler(new SelectSheetWriteHandler(head)) // 基于固定 sheet 实现下拉框
-                .registerConverter(LONG_STRING_CONVERTER); // 避免 Long 类型丢失精度
-        // 设置 header 和 contentType。必须在 doWrite 之前：响应提交后（写出第一个字节），容器会忽略后续 addHeader
+                .registerConverter(LONG_STRING_CONVERTER) // 避免 Long 类型丢失精度
+                .sheet(sheetName).doWrite(data);
+        // 设置 header 和 contentType。写在最后的原因是，避免报错时，响应 contentType 已经被修改了
         response.addHeader("Content-Disposition", "attachment;filename=" + HttpUtils.encodeUtf8(filename));
         response.setContentType("application/vnd.ms-excel;charset=UTF-8");
-        writer.sheet(sheetName).doWrite(data);
     }
 
     /**
@@ -79,14 +79,14 @@ public class ExcelUtils {
     public static void write(HttpServletResponse response, String filename, String sheetName,
                              List<List<String>> head, List<List<Object>> data) throws IOException {
         // 输出 Excel
-        var writer = FesodSheet.write(response.getOutputStream())
+        FesodSheet.write(response.getOutputStream())
                 .autoCloseStream(false) // 不要自动关闭，交给 Servlet 自己处理
                 .registerWriteHandler(new ColumnWidthMatchStyleStrategy()) // 基于 column 长度，自动适配。最大 255 宽度
-                .registerConverter(LONG_STRING_CONVERTER); // 避免 Long 类型丢失精度
-        // 设置 header 和 contentType。必须在 doWrite 之前：响应提交后（写出第一个字节），容器会忽略后续 addHeader
+                .registerConverter(LONG_STRING_CONVERTER) // 避免 Long 类型丢失精度
+                .head(head).sheet(sheetName).doWrite(data);
+        // 设置 header 和 contentType。写在最后的原因是，避免报错时，响应 contentType 已经被修改了
         response.addHeader("Content-Disposition", "attachment;filename=" + HttpUtils.encodeUtf8(filename));
         response.setContentType("application/vnd.ms-excel;charset=UTF-8");
-        writer.head(head).sheet(sheetName).doWrite(data);
     }
 
     public static <T> List<T> read(MultipartFile file, Class<T> head) throws IOException {
