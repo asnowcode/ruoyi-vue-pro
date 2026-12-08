@@ -1,16 +1,31 @@
 package cn.iocoder.yudao.module.personnel.service.excel;
 
+import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
+import cn.iocoder.yudao.framework.security.core.LoginUser;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.personnel.PersonnelV2TestSupport;
 import cn.iocoder.yudao.module.personnel.service.excel.adapter.RosterGeneralExcelAdapter;
+import cn.iocoder.yudao.module.personnel.service.topology.PersonnelDictTopologyServiceImpl;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import org.apache.fesod.sheet.FesodSheet;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
 import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.*;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.*;
+import static cn.iocoder.yudao.module.personnel.service.topology.PersonnelDictTopologyServiceImpl.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
@@ -166,6 +181,93 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         var preview = importService.previewImport(file(List.of(bad, badPhone)));
         assertFalse(preview.isValid()); assertEquals(2, preview.getErrors().size());
         assertEquals(3, preview.getErrors().getFirst().getRowIndex());
+    }
+
+    @Test
+    void real340RowWorkbookPreviewsWithZeroErrorsAndCreatesAllRows() throws Exception {
+        Path root = Path.of("").toAbsolutePath();
+        while (!Files.isRegularFile(root.resolve("sql/postgresql/personnel_menu_dict_init.sql"))) {
+            root = root.getParent();
+            assertNotNull(root, "repository SQL seed not found");
+        }
+        String sql = Files.readString(root.resolve("sql/postgresql/personnel_menu_dict_init.sql"));
+        ConfigApi configApi = mock(ConfigApi.class);
+        for (String key : List.of(AREAS_KEY, VACATION_KEY, POSITIONS_KEY)) {
+            var matcher = Pattern.compile(Pattern.quote(key) + "', '((?:''|[^'])*+)'").matcher(sql);
+            assertTrue(matcher.find(), key);
+            when(configApi.getConfigValueByKey(key)).thenReturn(matcher.group(1).replace("''", "'"));
+        }
+        List<DeptRespDTO> allDepts = List.of(
+                new DeptRespDTO().setId(50101L).setName("尼日尔公司").setParentId(0L),
+                new DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L),
+                new DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L),
+                new DeptRespDTO().setId(50104L).setName("营地部").setParentId(50101L),
+                new DeptRespDTO().setId(50105L).setName("作业部").setParentId(50101L),
+                new DeptRespDTO().setId(50106L).setName("承包商").setParentId(50101L),
+                new DeptRespDTO().setId(50107L).setName("管理层").setParentId(50102L),
+                new DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L),
+                new DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L),
+                new DeptRespDTO().setId(50110L).setName("电站路").setParentId(50102L),
+                new DeptRespDTO().setId(50111L).setName("工程师路").setParentId(50102L));
+        Map<Long, DeptRespDTO> byId = allDepts.stream().collect(Collectors.toMap(DeptRespDTO::getId, d -> d));
+        when(deptApi.getDept(anyLong())).thenAnswer(inv -> byId.get(inv.getArgument(0)));
+        when(deptApi.getChildDeptList(anyLong())).thenAnswer(inv -> {
+            Long pid = inv.getArgument(0);
+            return allDepts.stream().filter(d -> Objects.equals(d.getParentId(), pid)).toList();
+        });
+        when(deptApi.getDeptListByNames(any())).thenAnswer(inv -> {
+            Collection<String> names = inv.getArgument(0);
+            return allDepts.stream().filter(d -> names.contains(d.getName())).toList();
+        });
+
+        var realTopology = new PersonnelDictTopologyServiceImpl();
+        ReflectionTestUtils.setField(realTopology, "configApi", configApi);
+        ReflectionTestUtils.setField(realTopology, "deptApi", deptApi);
+        when(topologyService.getAreas()).thenAnswer(inv -> realTopology.getAreas());
+        when(topologyService.getPositions()).thenAnswer(inv -> realTopology.getPositions());
+        when(topologyService.getVacationRules()).thenAnswer(inv -> realTopology.getVacationRules());
+        when(topologyService.derivePlant(anyString())).thenAnswer(inv -> realTopology.derivePlant(inv.getArgument(0)));
+        doAnswer(inv -> {
+            realTopology.validateAreaLocation(inv.getArgument(0), inv.getArgument(1));
+            return null;
+        }).when(topologyService).validateAreaLocation(anyString(), anyString());
+        when(topologyService.resolvePositionSection(anyLong(), anyString(), nullable(Long.class)))
+                .thenAnswer(inv -> realTopology.resolvePositionSection(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2)));
+
+        byte[] bytes;
+        try (var stream = getClass().getResourceAsStream("/excel/roster_production_340.xlsx")) {
+            assertNotNull(stream, "340-row workbook resource missing");
+            bytes = stream.readAllBytes();
+        }
+        var workbook = new MockMultipartFile("file", "roster_production_340.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes);
+        var preview = importService.previewImport(workbook);
+        assertTrue(preview.isValid(), () -> "errors=" + preview.getErrors().size() + " sample=" + preview.getErrors().stream().limit(5).toList());
+        assertEquals(0, preview.getErrors().size());
+        assertEquals(340, preview.getCreateCount());
+        assertEquals(0, preview.getUpdateCount());
+    }
+
+    @Test
+    void importUpdateAdvancesUpdaterAndUpdateTime() throws Exception {
+        var emp = insert("E200");
+        LocalDateTime oldTime = LocalDateTime.of(2025, 1, 1, 0, 0);
+        jdbc.update("UPDATE personnel_employee SET updater = '999', update_time = ? WHERE id = ?", oldTime, emp.getId());
+
+        SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(77L).setUserType(UserTypeEnum.ADMIN.getValue()), new MockHttpServletRequest());
+        when(permissionApi.hasAnyPermissions(eq(77L), any(String.class))).thenReturn(true);
+
+        var update = row("E200");
+        update.set(12, "87654321");
+        var updateFile = file(List.of(update));
+        var preview = importService.previewImport(updateFile);
+        assertTrue(preview.isValid(), preview.getErrors().toString());
+        importService.commitImport(updateFile, preview.getFileSha256());
+
+        var after = employeeMapper.selectById(emp.getId());
+        assertEquals("+22787654321", after.getPhoneNo());
+        assertEquals("77", after.getUpdater());
+        assertTrue(after.getUpdateTime().isAfter(oldTime));
     }
 
 }

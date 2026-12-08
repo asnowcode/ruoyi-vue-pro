@@ -3,10 +3,15 @@ package cn.iocoder.yudao.module.personnel.service.employee;
 import cn.iocoder.yudao.module.personnel.PersonnelV2TestSupport;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.*;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelScope;
+import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
+import cn.iocoder.yudao.framework.security.core.LoginUser;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.*;
@@ -163,6 +168,76 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
         var req = request("E1"); req.setDeptId(50101L);
         assertEquals(400, assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> service.createEmployee(req)).getCode());
         assertTrue(employeeMapper.selectList().isEmpty());
+    }
+
+    @Test
+    void updateClearsNullableOptionalFields() {
+        var req = request("E100");
+        req.setNationality("Nigerien");
+        req.setPostId(12L);
+        req.setChineseName("旧中文名");
+        req.setBloodType("A");
+        req.setPassportEndDate(LocalDate.of(2030, 1, 1));
+        req.setContractNo("C-001");
+        req.setSiteManager("Mgr");
+        req.setShiftArrivalDate(LocalDate.of(2026, 10, 1));
+        req.setVacationDate(LocalDate.of(2026, 12, 1));
+        req.setRemarks("old remark");
+        Long id = service.createEmployee(req);
+
+        var old = employeeMapper.selectById(id);
+        old.setUserId(88L);
+        employeeMapper.updateById(old);
+
+        var upd = BeanUtils.toBean(old, PersonnelEmployeeUpdateReqVO.class);
+        upd.setPostId(null);
+        upd.setChineseName(null);
+        upd.setBloodType(null);
+        upd.setPassportEndDate(null);
+        upd.setContractNo(null);
+        upd.setSiteManager(null);
+        upd.setShiftArrivalDate(null);
+        upd.setVacationDate(null);
+        upd.setRemarks(null);
+        service.updateEmployee(upd);
+
+        var after = employeeMapper.selectById(id);
+        assertNull(after.getPostId());
+        assertNull(after.getChineseName());
+        assertNull(after.getBloodType());
+        assertNull(after.getPassportEndDate());
+        assertNull(after.getContractNo());
+        assertNull(after.getSiteManager());
+        assertNull(after.getShiftArrivalDate());
+        assertNull(after.getVacationDate());
+        assertNull(after.getRemarks());
+        assertEquals(88L, after.getUserId());
+        assertEquals("ACTIVE", after.getEmploymentStatus());
+    }
+
+    @Test
+    void demobilizeAndReactivateAdvanceUpdaterAndUpdateTime() {
+        var emp = insert("E200");
+        LocalDateTime oldTime = LocalDateTime.of(2025, 1, 1, 0, 0);
+        jdbc.update("UPDATE personnel_employee SET updater = '999', update_time = ? WHERE id = ?", oldTime, emp.getId());
+
+        SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(77L).setUserType(UserTypeEnum.ADMIN.getValue()), new MockHttpServletRequest());
+        when(permissionApi.hasAnyPermissions(eq(77L), any(String.class))).thenReturn(true);
+        service.demobilizeEmployee(emp.getId());
+        var afterDemob = employeeMapper.selectById(emp.getId());
+        assertEquals("DEMOBILIZED", afterDemob.getEmploymentStatus());
+        assertEquals("77", afterDemob.getUpdater());
+        assertTrue(afterDemob.getUpdateTime().isAfter(oldTime));
+
+        LocalDateTime secondOldTime = LocalDateTime.of(2025, 1, 2, 0, 0);
+        jdbc.update("UPDATE personnel_employee SET updater = '888', update_time = ? WHERE id = ?", secondOldTime, emp.getId());
+        SecurityFrameworkUtils.setLoginUser(new LoginUser().setId(78L).setUserType(UserTypeEnum.ADMIN.getValue()), new MockHttpServletRequest());
+        when(permissionApi.hasAnyPermissions(eq(78L), any(String.class))).thenReturn(true);
+        service.reactivateEmployee(emp.getId());
+        var afterReactivate = employeeMapper.selectById(emp.getId());
+        assertEquals("ACTIVE", afterReactivate.getEmploymentStatus());
+        assertEquals("78", afterReactivate.getUpdater());
+        assertTrue(afterReactivate.getUpdateTime().isAfter(secondOldTime));
     }
 
 }

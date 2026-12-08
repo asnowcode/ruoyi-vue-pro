@@ -25,4 +25,16 @@ class PersonnelExcelAdapterTest {
         assertThrows(IllegalArgumentException.class, () -> new RosterGeneralExcelAdapter().adapt(Map.of("*Duty Status", "oops")));
         assertThrows(java.time.DateTimeException.class, () -> RosterGeneralExcelAdapter.date("2026-02-30"));
     }
+
+    @Test
+    void normalizesChineseAndBilingualPersonnelTypeLabels() {
+        var adapter = new RosterGeneralExcelAdapter();
+        assertEquals("OWN_DIRECT", adapter.adapt(Map.of("*人员类别", "自有/直编")).getPersonnelType());
+        assertEquals("OWN_DIRECT", adapter.adapt(Map.of("*人员类别", "自有直管")).getPersonnelType());
+        assertEquals("OWN_DIRECT", adapter.adapt(Map.of("*Personnel Type", "own_direct")).getPersonnelType());
+        assertEquals("DEPT_MANAGED_CONTRACTOR", adapter.adapt(Map.of("*人员类别", "部门直管承包商")).getPersonnelType());
+        assertEquals("PURE_CONTRACTOR", adapter.adapt(Map.of("*人员类别", "纯承包商/属地管理")).getPersonnelType());
+        assertEquals("PURE_CONTRACTOR", adapter.adapt(Map.of("*人员类别", "纯承包商")).getPersonnelType());
+        assertEquals("UNKNOWN_TYPE", adapter.adapt(Map.of("*人员类别", "UNKNOWN_TYPE")).getPersonnelType());
+    }
 }
