@@ -18,6 +18,7 @@ import java.util.Set;
 public class PersonnelScopeResolver {
 
     private static final String CONTEXT_KEY = PersonnelScopeResolver.class.getName();
+    public static final Long ORG_ROOT_DEPT_ID = 50101L;
     public static final Long PRODUCTION_DEPT_ID = 50102L;
     public static final List<String> AREAS = List.of("Goumeri", "Sokor", "Jaouro", "Dibeilla", "Koulele", "Niamey");
 

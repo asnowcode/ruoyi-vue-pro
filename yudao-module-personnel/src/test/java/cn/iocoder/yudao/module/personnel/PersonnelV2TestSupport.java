@@ -59,6 +59,15 @@ public abstract class PersonnelV2TestSupport extends BaseDbUnitTest {
     @MockitoBean protected PersonnelClock clock;
 
     protected static final LocalDate TODAY = LocalDate.of(2026, 12, 8);
+    // The 50101 尼日尔公司 subtree the import resolves department names in (mock seed).
+    protected static final List<DeptRespDTO> SUBTREE_DEPTS = List.of(
+            new DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L),
+            new DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L),
+            new DeptRespDTO().setId(50104L).setName("营地部").setParentId(50101L),
+            new DeptRespDTO().setId(50105L).setName("作业部").setParentId(50101L),
+            new DeptRespDTO().setId(50106L).setName("承包商").setParentId(50101L),
+            new DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L),
+            new DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L));
 
     @BeforeEach
     void initialize() {
@@ -78,7 +87,8 @@ public abstract class PersonnelV2TestSupport extends BaseDbUnitTest {
         when(topologyService.resolvePositionSection(anyLong(), anyString(), nullable(Long.class)))
                 .thenAnswer(call -> call.getArgument(2) != null ? call.getArgument(2)
                         : Long.valueOf(50102L).equals(call.getArgument(0)) ? 50109L : call.getArgument(0));
-        when(deptApi.getChildDeptList(anyLong())).thenReturn(List.of());
+        when(deptApi.getChildDeptList(anyLong())).thenAnswer(inv ->
+                Objects.equals(inv.getArgument(0), 50101L) ? SUBTREE_DEPTS : List.of());
         when(deptApi.getParentDeptList(anyLong())).thenReturn(List.of());
         when(deptApi.getDept(anyLong())).thenAnswer(call -> new DeptRespDTO().setId(call.getArgument(0)).setName("管道部").setParentId(50101L));
         when(deptApi.getDeptListByNames(any())).thenReturn(List.of(

@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.personnel.dal.mysql.transfer.PersonnelTransferMap
 import cn.iocoder.yudao.module.personnel.service.employee.PersonnelEmployeeService;
 import cn.iocoder.yudao.module.personnel.service.excel.adapter.RosterGeneralExcelAdapter;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
 import cn.iocoder.yudao.module.personnel.service.topology.PersonnelDictTopologyService;
 import cn.iocoder.yudao.module.personnel.util.PersonnelCodeNormalizeUtils;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
@@ -180,17 +181,14 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     }
 
     private void validate(List<Row> rows, PersonnelImportPreviewRespVO result, boolean lock) {
-        var names = new HashSet<String>();
+        // Departments resolve only inside the 尼日尔公司 50101 subtree: the tenant also keeps
+        // legacy same-named departments outside it (a second 生产部 under root 100), which
+        // must never collide with the seeded tree.
+        var departments = deptApi.getChildDeptList(PersonnelScopeResolver.ORG_ROOT_DEPT_ID);
         rows.forEach(row -> {
-            names.add(row.getDepartment());
-            if (row.getSection() != null) {
-                names.add(row.getSection());
-            }
             row.getEmployee().setEmployeeNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(row.getEmployee().getEmployeeNo()));
             row.getEmployee().setPassportNo(PersonnelCodeNormalizeUtils.normalizeNaturalKey(row.getEmployee().getPassportNo()));
         });
-        names.remove(null);
-        var departments = deptApi.getDeptListByNames(names);
         var employeeNos = rows.stream().map(row -> row.getEmployee().getEmployeeNo()).filter(Objects::nonNull).distinct().toList();
         List<PersonnelEmployeeDO> stored = lock && !employeeNos.isEmpty()
                 ? employeeMapper.selectListForUpdate(new LambdaQueryWrapper<PersonnelEmployeeDO>()
@@ -212,8 +210,8 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 if (employee.getEmployeeNo() != null && !seen.add(employee.getEmployeeNo())) {
                     throw exception(IMPORT_NATURAL_KEY_DUPLICATE);
                 }
-                var parents = departments.stream().filter(dept -> Objects.equals(dept.getName(), row.getDepartment()))
-                        .filter(dept -> Set.of("生产部", "管道部", "营地部", "作业部", "承包商").contains(dept.getName())).toList();
+                var parents = departments.stream().filter(dept -> Objects.equals(dept.getName(), row.getDepartment())
+                        && Objects.equals(dept.getParentId(), PersonnelScopeResolver.ORG_ROOT_DEPT_ID)).toList();
                 if (parents.size() != 1) {
                     throw new IllegalArgumentException("所属部门未匹配");
                 }

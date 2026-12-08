@@ -316,7 +316,7 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
             assertNotNull(stream);
             bytes = stream.readAllBytes();
         }
-        stubAllSeedDepartments();
+        wireRealSeedTopology();
         var fixture = new MockMultipartFile("file", "roster_v2_340.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes);
         var preview = importService.previewImport(fixture);
@@ -324,29 +324,6 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         assertEquals(340, preview.getCreateCount());
         var commit = importService.commitImport(fixture, preview.getFileSha256());
         assertEquals(340, commit.getCreatedCount());
-    }
-
-    private void stubAllSeedDepartments() {        when(deptApi.getDeptListByNames(any())).thenReturn(List.of(
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50104L).setName("营地部").setParentId(50101L),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50105L).setName("作业部").setParentId(50101L),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50106L).setName("承包商").setParentId(50101L),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50107L).setName("管理层").setParentId(50102L),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50110L).setName("电站路").setParentId(50102L),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50111L).setName("工程师路").setParentId(50102L)));
-        when(deptApi.getDept(anyLong())).thenAnswer(call -> {
-            long id = call.getArgument(0);
-            if (id >= 50107L && id <= 50111L) {
-                return new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(id).setName("Section-" + id).setParentId(50102L);
-            }
-            if (id == 50106L) {
-                return new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(id).setName("承包商").setParentId(50101L);
-            }
-            return new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(id).setName("管道部").setParentId(50101L);
-        });
     }
 
     /** Stubs the mocked DeptApi / TopologyService with the real seeded 50101 tree and infra_config values. */
