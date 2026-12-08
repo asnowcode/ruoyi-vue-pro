@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.personnel.PersonnelV2TestSupport;
 import cn.iocoder.yudao.module.personnel.controller.admin.transfer.vo.*;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.transfer.PersonnelTransferDO;
 import cn.iocoder.yudao.module.personnel.dal.mysql.transfer.PersonnelTransferMapper;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelScope;
@@ -102,10 +103,60 @@ class PersonnelTransferServiceImplTest extends PersonnelV2TestSupport {
             assertServiceException(() -> transfers.cancelTransfer(row.getId()), TRANSFER_NOT_PENDING);
             assertServiceException(() -> transfers.forceCancelTransfer(reject(row.getId())), TRANSFER_NOT_PENDING);
         }
+        // R1 finding E：只有驳回才发“被拒绝”站内信；撤回/强制取消不得谎报为驳回
         var messages = ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
-        verify(notifyApi, times(3)).sendSingleMessageToAdmin(messages.capture());
-        assertTrue(messages.getAllValues().stream().allMatch(msg -> "personnel_transfer_rejected".equals(msg.getTemplateCode())
-                && msg.getTemplateParams().get("rejectReason") != null));
+        verify(notifyApi, times(1)).sendSingleMessageToAdmin(messages.capture());
+        assertEquals("personnel_transfer_rejected", messages.getAllValues().getFirst().getTemplateCode());
+        assertEquals("未到达", messages.getAllValues().getFirst().getTemplateParams().get("rejectReason"));
+    }
+
+    @Test
+    void maintainerTabsExcludeTransfersOutsideTheirEmployeeReadScope() {
+        // R1 finding F：source/target 命中厂区还不够，涉及的员工必须在生产部子树且非纯承包商
+        var inScope = insert("E1"); inScope.setDeptId(50108L); employeeMapper.updateById(inScope);
+        var pureContractor = insert("E2"); pureContractor.setDeptId(50108L);
+        pureContractor.setPersonnelType("PURE_CONTRACTOR"); employeeMapper.updateById(pureContractor);
+        var outside = insert("E3"); // 管道部（50103），生产子树之外
+        var rowInScope = pendingFor(inScope, "Goumeri", "PLANT_1");
+        var rowContractor = pendingFor(pureContractor, "Goumeri", "PLANT_1");
+        var rowOutside = pendingFor(outside, "Goumeri", "PLANT_1");
+        var read = new PersonnelScope.Scope(Set.of(50108L), Set.of(), Set.of(), true);
+        var write = new PersonnelScope.Scope(Set.of(50108L), Set.of("PLANT_1"), Set.of(), true);
+        when(scopeResolver.resolve()).thenReturn(new PersonnelScope(List.of(read), List.of(write), true, false, false));
+        assertEquals(1, transfers.getTransferPage(page("INCOMING")).getTotal());
+        assertEquals(Set.of(rowInScope.getId()), transfers.getTransferPage(page("INCOMING")).getList().stream()
+                .map(PersonnelTransferRespVO::getId).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @Test
+    void readOnlyTimelineVisibilitySurvivesHoldingAMaintainerRole() {
+        // R1 finding F：双角色用户的只读时间线可见性不得被 `else if` 丢弃
+        var employee = insert("E1"); // 管道部（50103），人在 Niamey（source 侧无厂区）
+        employee.setArea("Niamey"); employee.setPlant(null); employeeMapper.updateById(employee);
+        var row = pendingFor(employee, "Koulele", "PLANT_2"); // source/target 都不含 PLANT_1，发起人也不是我
+        row.setStatus("ACCEPTED"); transferMapper.updateById(row);
+        var maintainerRead = new PersonnelScope.Scope(Set.of(50102L), Set.of(), Set.of(), true);
+        var maintainerWrite = new PersonnelScope.Scope(Set.of(50102L), Set.of("PLANT_1"), Set.of(), true);
+        var leaderRead = new PersonnelScope.Scope(Set.of(50103L), Set.of(), Set.of(), true, true);
+        when(scopeResolver.resolve()).thenReturn(new PersonnelScope(
+                List.of(maintainerRead, leaderRead), List.of(maintainerWrite), true, false, false));
+        assertEquals(1, transfers.getTransferPage(page("TIMELINE")).getTotal());
+        // 单一维护人角色不得借只读分支看到厂区之外的动迁
+        when(scopeResolver.resolve()).thenReturn(new PersonnelScope(
+                List.of(maintainerRead), List.of(maintainerWrite), true, false, false));
+        assertEquals(0, transfers.getTransferPage(page("TIMELINE")).getTotal());
+    }
+
+    private PersonnelTransferDO pendingFor(PersonnelEmployeeDO employee, String targetArea, String targetPlant) {
+        var row = new PersonnelTransferDO();
+        row.setBatchNo("B1"); row.setEmployeeId(employee.getId()); row.setEmployeeNo(employee.getEmployeeNo());
+        row.setEmployeeName(employee.getEnglishName()); row.setSourceArea(employee.getArea());
+        row.setSourcePlant(employee.getPlant()); row.setSourceWorkLocation(employee.getWorkLocation());
+        row.setTargetArea(targetArea); row.setTargetPlant(targetPlant); row.setTargetWorkLocation("Office");
+        row.setReason("Rotation"); row.setStatus("PENDING");
+        row.setInitiatorUserId(8L); row.setCreateTime(clock.now().minusHours(49));
+        transferMapper.insert(row);
+        return row;
     }
 
     @Test

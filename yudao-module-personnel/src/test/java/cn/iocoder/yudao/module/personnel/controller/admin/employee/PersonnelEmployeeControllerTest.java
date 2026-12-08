@@ -60,6 +60,15 @@ class PersonnelEmployeeControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void pageReadAuditIsConditionalSoOnlySupervisorPagingIsLogged() throws Exception {
+        // R1 finding M：花名册翻页审计只针对 personnel_field_supervisor，其余角色高频读不写 operate log
+        var audit = PersonnelEmployeeController.class
+                .getMethod("getEmployeePage", PersonnelEmployeePageReqVO.class).getAnnotation(com.mzt.logapi.starter.annotation.LogRecord.class);
+        assertFalse(audit.condition().isEmpty());
+        assertEquals("{{#supervisorAudit ?: false}}", audit.condition());
+    }
+
+    @Test
     void pageCannotBypassHundredRowLimit() {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             var validator = factory.getValidator(); var req = new PersonnelEmployeePageReqVO();

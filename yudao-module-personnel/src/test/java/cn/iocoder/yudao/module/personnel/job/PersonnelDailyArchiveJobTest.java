@@ -49,7 +49,7 @@ class PersonnelDailyArchiveJobTest extends PersonnelV2TestSupport {
         when(clock.now()).thenReturn(TODAY.atTime(23, 30));
         assertEquals("ALREADY_ARCHIVED", job.execute(null)); assertEquals(rows, archiveMapper.selectList());
         TenantContextHolder.setTenantId(2L);
-        assertEquals("ARCHIVED:0", job.execute(null)); assertTrue(archiveMapper.selectList().isEmpty());
+        assertEquals("NO_EMPLOYEES", job.execute(null)); assertTrue(archiveMapper.selectList().isEmpty());
         TenantContextHolder.setTenantId(1L);
         when(clock.now()).thenReturn(TODAY.plusDays(1).atTime(21, 30));
         assertEquals("ARCHIVED:2", job.execute(null));
@@ -67,6 +67,29 @@ class PersonnelDailyArchiveJobTest extends PersonnelV2TestSupport {
         assertEquals("ARCHIVED:1", job.execute(null));
         assertTrue(archiveMapper.selectList().stream().filter(value -> value.getArchiveDate().equals(TODAY.plusDays(1)))
                 .findFirst().orElseThrow().getIsLate());
+    }
+
+    @Test
+    void emptyTenantSkipsArchiveWithoutMissingYesterdayNoise() {
+        // R1 finding K：无人租户不得每半小时刷“归档缺失”告警，淹没真实告警
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(PersonnelDailyArchiveJob.class);
+        logger.addAppender(appender);
+        try {
+            when(clock.now()).thenReturn(TODAY.atTime(21, 0));
+            TenantContextHolder.setTenantId(2L);
+            assertEquals("NO_EMPLOYEES", job.execute(null));
+            assertTrue(archiveMapper.selectList().isEmpty());
+            assertTrue(appender.list.stream().noneMatch(event ->
+                    event.getFormattedMessage().contains("Personnel archive missing")));
+            TenantContextHolder.setTenantId(1L);
+            insert("E1"); // 有人的租户昨天没归档时仍然必须告警
+            assertEquals("ARCHIVED:1", job.execute(null));
+            assertTrue(appender.list.stream().anyMatch(event ->
+                    event.getFormattedMessage().contains("Personnel archive missing")));
+        } finally {
+            logger.detachAppender(appender);
+        }
     }
 
     @Test

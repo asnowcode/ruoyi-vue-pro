@@ -24,11 +24,17 @@ public record PersonnelScope(List<Scope> readScope, List<Scope> writeScope,
                 && writeScope.stream().anyMatch(scope -> scope.matches(deptId, plant, area, personnelType));
     }
 
-    public record Scope(Set<Long> deptIds, Set<String> plants, Set<String> areas, boolean excludePureContractor) {
+    public record Scope(Set<Long> deptIds, Set<String> plants, Set<String> areas, boolean excludePureContractor,
+                        boolean timelineObserver) {
         public Scope {
             deptIds = Set.copyOf(deptIds);
             plants = Set.copyOf(plants);
             areas = Set.copyOf(areas);
+        }
+
+        // 兼容旧调用点：默认非动迁时间线观察者（仅只读角色在解析器中显式置 true）
+        public Scope(Set<Long> deptIds, Set<String> plants, Set<String> areas, boolean excludePureContractor) {
+            this(deptIds, plants, areas, excludePureContractor, false);
         }
 
         public boolean matches(Long deptId, String plant, String area, String personnelType) {

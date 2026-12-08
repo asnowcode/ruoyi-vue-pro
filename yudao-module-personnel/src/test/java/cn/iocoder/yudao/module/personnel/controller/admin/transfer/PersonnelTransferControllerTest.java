@@ -75,7 +75,7 @@ class PersonnelTransferControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void responseUsesContractNamesAndAuditBusinessNumbersAreNumericExpressions() {
+    void responseUsesContractNamesAndAuditBusinessNumbersAreNumericExpressions() throws Exception {
         var response = new PersonnelTransferRespVO(); response.setInitiatorUserId(7L); response.setSourceArea("Goumeri");
         response.setTargetArea("Niamey"); response.setIsOverdue48h(true);
         var json = JsonUtils.toJsonString(response);
@@ -89,5 +89,9 @@ class PersonnelTransferControllerTest extends BaseMockitoUnitTest {
             }
         }
         assertEquals(5, auditCount);
+        // R1 finding N：批量接收（多 id）记 bizNo="0"，单条仍记 transferId
+        var acceptAudit = cn.iocoder.yudao.module.personnel.service.transfer.PersonnelTransferServiceImpl.class
+                .getMethod("acceptTransfer", PersonnelTransferActionReqVO.class).getAnnotation(LogRecord.class);
+        assertEquals("{{#req.ids.size() > 1 ? '0' : #req.ids[0]}}", acceptAudit.bizNo());
     }
 }

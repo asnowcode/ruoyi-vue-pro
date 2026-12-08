@@ -138,6 +138,60 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
     }
 
     @Test
+    void vacationAlertOnlyFilterMatchesTheRowLevelAtChineseMonthEnds() {
+        // R1 finding D: SQL cutoff (today-2m+7d) 与行级 plusMonths 规则不重合
+        when(clock.today()).thenReturn(LocalDate.of(2027, 2, 21));
+        var warning = insert("E1");
+        warning.setShiftArrivalDate(LocalDate.of(2026, 12, 31)); employeeMapper.updateById(warning);
+        var normal = insert("E2");
+        normal.setShiftArrivalDate(LocalDate.of(2027, 3, 6)); employeeMapper.updateById(normal);
+        var req = new PersonnelEmployeePageReqVO(); req.setVacationAlertOnly(true);
+        var page = service.getEmployeePage(req);
+        assertEquals("WARNING", service.getEmployee(warning.getId()).getVacationAlertLevel());
+        assertEquals("NORMAL", service.getEmployee(normal.getId()).getVacationAlertLevel());
+        // 12-31 + 2 个月 = 02-28 = today+7：行级 WARNING，必须出现在筛选结果里
+        assertEquals(1, page.getTotal());
+        assertEquals(warning.getId(), page.getList().getFirst().getId());
+        // 行级 NORMAL 的 03-06 行不得靠错误的 cutoff 混进筛选结果
+        assertFalse(page.getList().stream().anyMatch(row -> row.getId().equals(normal.getId())));
+    }
+
+    @Test
+    void summaryCountsFollowTransferVisibilityNotTheRosterFilter() {
+        // R1 finding G：转入方的 PENDING 动迁必须计入目标片区/厂区过滤，且只读角色拿不到计数
+        var employee = insert("E1");
+        employee.setDeptId(50108L); employeeMapper.updateById(employee);
+        var row = pending(employee); // targetArea=Niamey, createTime=now-49h, initiator=7L
+        // Niamey 维护人：员工仍在 Goumeri，但转入 Niamey 的单据要计入其待确认/滞留计数
+        var niameyRead = new PersonnelScope.Scope(Set.of(50108L), Set.of(), Set.of("Niamey"), true);
+        var niameyWrite = new PersonnelScope.Scope(Set.of(50108L), Set.of(), Set.of("Niamey"), true);
+        when(scopeResolver.resolve()).thenReturn(new PersonnelScope(List.of(niameyRead), List.of(niameyWrite), true, false, false));
+        assertEquals(1, service.getSummary(null, null, null).getPendingTransferCount());
+        assertEquals(1, service.getSummary(null, null, null).getOverdueTransferCount());
+        // 管理员按目标片区过滤时同样计入转入单
+        scope(true, Set.of(), Set.of(), false);
+        assertEquals(1, service.getSummary(null, null, "Niamey").getPendingTransferCount());
+        // 片长只读角色（矩阵只允许看 ACCEPTED 时间线）不得拿到 PENDING 计数
+        var chief = new PersonnelScope.Scope(Set.of(), Set.of(), Set.of("Goumeri"), false);
+        when(scopeResolver.resolve()).thenReturn(new PersonnelScope(List.of(chief), List.of(), false, false, false));
+        assertEquals(0, service.getSummary(null, null, null).getPendingTransferCount());
+        assertEquals(0, service.getSummary(null, null, null).getOverdueTransferCount());
+    }
+
+    @Test
+    void summaryPlantFilterCountsTransfersTargetingThatPlant() {
+        var employee = insert("E1");
+        employee.setArea("Niamey"); employeeMapper.updateById(employee); // source 侧无厂区
+        var row = pending(employee);
+        row.setSourceArea("Niamey"); row.setSourcePlant(null);
+        row.setTargetArea("Koulele"); row.setTargetPlant("PLANT_2");
+        transferMapper.updateById(row);
+        scope(true, Set.of(), Set.of(), false);
+        assertEquals(1, service.getSummary(null, "PLANT_2", null).getPendingTransferCount());
+        assertEquals(0, service.getSummary(null, "PLANT_1", null).getPendingTransferCount());
+    }
+
+    @Test
     void departmentFilterExpandsChildrenAndResponseUsesParentDepartmentAndSection() {
         var old = insert("E1"); old.setDeptId(50108L); employeeMapper.updateById(old);
         when(deptApi.getChildDeptList(50102L)).thenReturn(List.of(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50108L)));
