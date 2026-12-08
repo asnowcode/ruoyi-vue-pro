@@ -87,7 +87,6 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
         for (int i = 0; i < 12; i++) {
             assertThrows(IllegalStateException.class, service::getAreas, "area case " + i);
         }
-        // Niamey → PLANT_1 is now valid: the config, not code, owns the plant mapping (R).
         when(deptApi.getChildDeptList(50102L)).thenReturn(null);
         when(configApi.getConfigValueByKey(POSITIONS_KEY)).thenReturn(
                 "[{\"positionName\":\"Operator\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108]}]");
@@ -151,6 +150,29 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
                  {"areaCode":"Niamey","plantCode":null,"workLocations":["Niamey Office"]}]""");
         assertEquals("PLANT_1", service.derivePlant("Dibeilla"));
         assertNull(service.derivePlant("Niamey"));
+    }
+
+    @Test
+    void invalidPlantCodesAndNonNullNiameyFailClosed() {
+        // R2-C: five field areas must map to PLANT_1/PLANT_2 and Niamey must map to null
+        String template = """
+                [{"areaCode":"Goumeri","plantCode":%s,"workLocations":["Goumeri-CPF"]},
+                 {"areaCode":"Sokor","plantCode":"PLANT_1","workLocations":["Sokor-FPF"]},
+                 {"areaCode":"Jaouro","plantCode":"PLANT_1","workLocations":["Jaouro-FPF"]},
+                 {"areaCode":"Dibeilla","plantCode":"PLANT_2","workLocations":["Dibeilla-CPF"]},
+                 {"areaCode":"Koulele","plantCode":"PLANT_2","workLocations":["Koulele-CPF"]},
+                 {"areaCode":"Niamey","plantCode":%s,"workLocations":["Niamey Office"]}]""";
+        var badConfigs = List.of(
+                template.formatted("\"PLANT_1\"", "\"PLANT_1\""), // Niamey non-null
+                template.formatted("\"PLANT_1\"", "\"\""),        // Niamey blank string
+                template.formatted("null", "null"),               // field area null
+                template.formatted("\"PLANT_3\"", "null"),        // unknown plant
+                template.formatted("\"plant_1\"", "null"),        // wrong case typo
+                template.formatted("\"\"", "null"));              // empty string
+        for (int i = 0; i < badConfigs.size(); i++) {
+            when(configApi.getConfigValueByKey(AREAS_KEY)).thenReturn(badConfigs.get(i));
+            assertThrows(IllegalStateException.class, service::getAreas, "plantCode case " + i);
+        }
     }
 
     private DeptRespDTO section(Long id, String name) {
