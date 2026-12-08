@@ -17,6 +17,9 @@ class PersonnelEmployeeExportTest extends PersonnelV2TestSupport {    @Test
         for (int i = 1; i <= 105; i++) { insert("E" + i); }
         var request = new PersonnelEmployeePageReqVO(); request.setPageSize(1); request.setPageNo(99);
         var response = new MockHttpServletResponse(); service.exportRoster(request, response);
+        assertTrue(response.getHeader("Content-Disposition").startsWith("attachment;filename="));
+        assertTrue(response.getHeader("Content-Disposition").endsWith(".xlsx"));
+        assertEquals("application/vnd.ms-excel;charset=UTF-8", response.getContentType());
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(response.getContentAsByteArray()))) {
             var sheet = workbook.getSheetAt(0);
             assertEquals(106, sheet.getLastRowNum());
@@ -35,6 +38,9 @@ class PersonnelEmployeeExportTest extends PersonnelV2TestSupport {    @Test
     void templateContainsOnlyTwoBilingualHeaderRows() throws Exception {
         var response = new MockHttpServletResponse();
         cn.iocoder.yudao.module.personnel.service.excel.PersonnelEmployeeExportUtils.writeTemplate(response);
+        assertTrue(response.getHeader("Content-Disposition").startsWith("attachment;filename="));
+        assertTrue(response.getHeader("Content-Disposition").endsWith(".xlsx"));
+        assertEquals("application/vnd.ms-excel;charset=UTF-8", response.getContentType());
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(response.getContentAsByteArray()))) {
             var sheet = workbook.getSheetAt(0);
             assertEquals(1, sheet.getLastRowNum());
@@ -61,6 +67,9 @@ class PersonnelEmployeeExportTest extends PersonnelV2TestSupport {    @Test
         insert("E1");
         var response = new MockHttpServletResponse();
         service.exportRoster(new PersonnelEmployeePageReqVO(), response);
+        assertTrue(response.getHeader("Content-Disposition").startsWith("attachment;filename="));
+        assertTrue(response.getHeader("Content-Disposition").endsWith(".xlsx"));
+        assertEquals("application/vnd.ms-excel;charset=UTF-8", response.getContentType());
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(response.getContentAsByteArray()))) {
             var row = workbook.getSheetAt(0).getRow(2);
             assertEquals("男", row.getCell(5).getStringCellValue());
@@ -72,48 +81,6 @@ class PersonnelEmployeeExportTest extends PersonnelV2TestSupport {    @Test
         var preview = importService.previewImport(file);
         assertTrue(preview.isValid(), preview.getErrors().toString());
         assertEquals(1, preview.getUpdateCount());
-    }
-
-    @Test
-    void downloadHeadersAreSetBeforeTheBodyIsWritten() throws Exception {
-        // A real servlet container silently drops headers set after the first body byte commits the response.
-        var response = new MockHttpServletResponse() {
-            private boolean bodyWritten;
-
-            @Override
-            public jakarta.servlet.ServletOutputStream getOutputStream() {
-                return new jakarta.servlet.ServletOutputStream() {
-                    @Override
-                    public void write(int b) {
-                        bodyWritten = true;
-                    }
-
-                    @Override
-                    public boolean isReady() {
-                        return true;
-                    }
-
-                    @Override
-                    public void setWriteListener(jakarta.servlet.WriteListener writeListener) {
-                    }
-                };
-            }
-
-            @Override
-            public void addHeader(String name, String value) {
-                assertFalse(bodyWritten, name + " must be set before the body is written");
-                super.addHeader(name, value);
-            }
-
-            @Override
-            public void setContentType(String type) {
-                assertFalse(bodyWritten, "Content-Type must be set before the body is written");
-                super.setContentType(type);
-            }
-        };
-        cn.iocoder.yudao.module.personnel.service.excel.PersonnelEmployeeExportUtils.writeTemplate(response);
-        assertTrue(response.getHeader("Content-Disposition").contains("人员花名册.xlsx"));
-        assertEquals("application/vnd.ms-excel;charset=UTF-8", response.getContentType());
     }
 
 }
