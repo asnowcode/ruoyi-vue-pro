@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.*;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
 import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMapper;
 import cn.iocoder.yudao.module.personnel.dal.mysql.transfer.PersonnelTransferMapper;
+import cn.iocoder.yudao.module.personnel.enums.EmploymentStatusEnum;
 import cn.iocoder.yudao.module.personnel.service.employee.PersonnelEmployeeService;
 import cn.iocoder.yudao.module.personnel.service.excel.adapter.RosterGeneralExcelAdapter;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
@@ -248,7 +249,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 if (old != null) {
                     // Check the stored scope before reporting any stored state.
                     accessGuard.assertCanWriteEmployee(old.getDeptId(), old.getPlant(), old.getArea(), old.getPersonnelType());
-                    if ("DEMOBILIZED".equals(old.getEmploymentStatus())) {
+                    if (EmploymentStatusEnum.DEMOBILIZED.getStatus().equals(old.getEmploymentStatus())) {
                         throw exception(IMPORT_EMPLOYEE_DEMOBILIZED);
                     }
                     if (!Objects.equals(old.getArea(), employee.getArea())) {
@@ -268,7 +269,7 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     row.setExisting(true);
                     result.setUpdateCount(result.getUpdateCount() + 1);
                 } else {
-                    employee.setEmploymentStatus("ACTIVE");
+                    employee.setEmploymentStatus(EmploymentStatusEnum.ACTIVE.getStatus());
                     result.setCreateCount(result.getCreateCount() + 1);
                 }
                 if (employee.getPassportNo() != null && (passportCounts.get(employee.getPassportNo()) > 1

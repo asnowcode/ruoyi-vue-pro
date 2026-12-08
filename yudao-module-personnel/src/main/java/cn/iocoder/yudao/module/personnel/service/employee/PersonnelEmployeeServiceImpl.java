@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmploy
 import cn.iocoder.yudao.module.personnel.dal.dataobject.transfer.PersonnelTransferDO;
 import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMapper;
 import cn.iocoder.yudao.module.personnel.dal.mysql.transfer.PersonnelTransferMapper;
+import cn.iocoder.yudao.module.personnel.enums.EmploymentStatusEnum;
+import cn.iocoder.yudao.module.personnel.enums.PersonnelDutyStatusEnum;
 import cn.iocoder.yudao.module.personnel.service.excel.PersonnelEmployeeExportUtils;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelAccessGuard;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
@@ -61,7 +63,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             if (!employeeMapper.selectListByEmployeeNos(List.of(employee.getEmployeeNo())).isEmpty()) {
                 throw exception(EMPLOYEE_NO_DUPLICATE);
             }
-            employee.setEmploymentStatus("ACTIVE");
+            employee.setEmploymentStatus(EmploymentStatusEnum.ACTIVE.getStatus());
             try {
                 employeeMapper.insert(employee);
             } catch (DuplicateKeyException ex) {
@@ -125,7 +127,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
                 adminUserApi.disableUserAndRevokeTokens(employee.getUserId());
             }
             employeeMapper.update(new PersonnelEmployeeDO(), new LambdaUpdateWrapper<PersonnelEmployeeDO>()
-                    .eq(PersonnelEmployeeDO::getId, id).set(PersonnelEmployeeDO::getEmploymentStatus, "DEMOBILIZED"));
+                    .eq(PersonnelEmployeeDO::getId, id).set(PersonnelEmployeeDO::getEmploymentStatus, EmploymentStatusEnum.DEMOBILIZED.getStatus()));
         });
     }
 
@@ -139,7 +141,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             lockEmployee(id);
             assertNoPending(id);
             employeeMapper.update(new PersonnelEmployeeDO(), new LambdaUpdateWrapper<PersonnelEmployeeDO>()
-                    .eq(PersonnelEmployeeDO::getId, id).set(PersonnelEmployeeDO::getEmploymentStatus, "ACTIVE"));
+                    .eq(PersonnelEmployeeDO::getId, id).set(PersonnelEmployeeDO::getEmploymentStatus, EmploymentStatusEnum.ACTIVE.getStatus()));
         });
     }
 
@@ -269,8 +271,9 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             row.setAge(clock.ageOn(row.getBirthDate(), today));
             row.setHasPendingTransfer(pending.contains(row.getId()));
             row.setVacationAlertLevel("NORMAL");
-            if ("ACTIVE".equals(row.getEmploymentStatus()) && row.getShiftArrivalDate() != null
-                    && Set.of("ON_DUTY_DAY", "ON_DUTY_NIGHT").contains(row.getDutyStatus())) {
+            if (EmploymentStatusEnum.ACTIVE.getStatus().equals(row.getEmploymentStatus()) && row.getShiftArrivalDate() != null
+                    && Set.of(PersonnelDutyStatusEnum.ON_DUTY_DAY.getStatus(), PersonnelDutyStatusEnum.ON_DUTY_NIGHT.getStatus())
+                            .contains(row.getDutyStatus())) {
                 LocalDate expected = "Chinese".equals(row.getNationality())
                         ? row.getShiftArrivalDate().plusMonths(rules.chineseMonths())
                         : row.getShiftArrivalDate().plusDays(rules.nonChineseDays());

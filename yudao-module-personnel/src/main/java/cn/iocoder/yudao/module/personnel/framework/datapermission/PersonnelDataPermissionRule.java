@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.personnel.framework.datapermission;
 
 import cn.iocoder.yudao.framework.datapermission.core.rule.DataPermissionRule;
 import cn.iocoder.yudao.framework.mybatis.core.util.MyBatisUtils;
+import cn.iocoder.yudao.module.personnel.enums.PersonnelTypeEnum;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelScope;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
 import lombok.RequiredArgsConstructor;
@@ -44,7 +45,8 @@ public class PersonnelDataPermissionRule implements DataPermissionRule {
                 predicate = and(predicate, stringsIn(tableAlias, "area", scope.areas()));
             }
             if (scope.excludePureContractor()) {
-                predicate = and(predicate, stringsIn(tableAlias, "personnel_type", Set.of("OWN_DIRECT", "DEPT_MANAGED_CONTRACTOR")));
+                predicate = and(predicate, stringsIn(tableAlias, "personnel_type",
+                        Set.of(PersonnelTypeEnum.OWN_DIRECT.getType(), PersonnelTypeEnum.DEPT_MANAGED_CONTRACTOR.getType())));
             }
             if (predicate == null) {
                 return null;

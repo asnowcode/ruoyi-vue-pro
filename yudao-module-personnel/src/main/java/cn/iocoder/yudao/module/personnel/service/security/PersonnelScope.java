@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.personnel.service.security;
 
+import cn.iocoder.yudao.module.personnel.enums.PersonnelTypeEnum;
+
 import java.util.List;
 import java.util.Set;
 
@@ -33,8 +35,8 @@ public record PersonnelScope(List<Scope> readScope, List<Scope> writeScope,
             return (deptIds.isEmpty() || deptId != null && deptIds.contains(deptId))
                     && (plants.isEmpty() || plant != null && plants.contains(plant))
                     && (areas.isEmpty() || area != null && areas.contains(area))
-                    && (!excludePureContractor || "OWN_DIRECT".equals(personnelType)
-                    || "DEPT_MANAGED_CONTRACTOR".equals(personnelType));
+                    && (!excludePureContractor || PersonnelTypeEnum.OWN_DIRECT.getType().equals(personnelType)
+                    || PersonnelTypeEnum.DEPT_MANAGED_CONTRACTOR.getType().equals(personnelType));
         }
     }
 }
