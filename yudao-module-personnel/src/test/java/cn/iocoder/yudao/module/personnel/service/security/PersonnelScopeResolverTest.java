@@ -29,8 +29,9 @@ class PersonnelScopeResolverTest extends BaseMockitoUnitTest {
             "personnel_niamey_maintainer", "personnel_area_chief_goumeri", "personnel_area_chief_sokor",
             "personnel_area_chief_jaouro", "personnel_area_chief_dibeilla", "personnel_area_chief_koulele", "personnel_area_chief_niamey", "personnel_dept_leader", "personnel_field_supervisor", "unknown"})
     void roleMatrixAndRequestCache(String role) {
+        String userDept = role.endsWith("_maintainer") ? "101" : "102";
         LoginUser user = new LoginUser().setId(7L).setUserType(UserTypeEnum.ADMIN.getValue())
-                .setInfo(Map.of(LoginUser.INFO_KEY_DEPT_ID, "102"));
+                .setInfo(Map.of(LoginUser.INFO_KEY_DEPT_ID, userDept));
         when(permissionApi.hasAnyRoles(eq(7L), any(String.class))).thenAnswer(invocation -> role.equals(invocation.getArgument(1)));
         lenient().when(deptApi.getChildDeptList(101L)).thenReturn(List.of(new DeptRespDTO().setId(106L)));
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -57,7 +58,7 @@ class PersonnelScopeResolverTest extends BaseMockitoUnitTest {
             }
             if (role.equals("personnel_dept_leader")) {
                 assertTrue(scope.canRead(102L, null, "Niamey", "DEPT_MANAGED_CONTRACTOR"));
-                assertFalse(scope.canRead(102L, null, "Niamey", "PURE_CONTRACTOR"));
+                assertTrue(scope.canRead(102L, null, "Niamey", "PURE_CONTRACTOR"));
                 assertFalse(scope.canRead(118L, null, "Niamey", "OWN_DIRECT"));
             }
             if (role.equals("personnel_field_supervisor")) {
@@ -76,7 +77,8 @@ class PersonnelScopeResolverTest extends BaseMockitoUnitTest {
         LoginUser hrUser = new LoginUser().setId(8L).setUserType(UserTypeEnum.ADMIN.getValue());
         when(permissionApi.hasAnyRoles(eq(8L), any(String.class))).thenAnswer(invocation ->
                 "personnel_hr".equals(invocation.getArgument(1)));
-        LoginUser plant1User = new LoginUser().setId(9L).setUserType(UserTypeEnum.ADMIN.getValue());
+        LoginUser plant1User = new LoginUser().setId(9L).setUserType(UserTypeEnum.ADMIN.getValue())
+                .setInfo(Map.of(LoginUser.INFO_KEY_DEPT_ID, "101"));
         when(permissionApi.hasAnyRoles(eq(9L), any(String.class))).thenAnswer(invocation ->
                 "personnel_plant1_maintainer".equals(invocation.getArgument(1)));
         lenient().when(deptApi.getChildDeptList(101L)).thenReturn(List.of(new DeptRespDTO().setId(106L)));
@@ -111,7 +113,8 @@ class PersonnelScopeResolverTest extends BaseMockitoUnitTest {
 
     @Test
     void dualRoleHrAndPlantMaintainerCannotDeleteOutsideMaintainerScopeAndHrObservesTimeline() {
-        LoginUser dualUser = new LoginUser().setId(11L).setUserType(UserTypeEnum.ADMIN.getValue());
+        LoginUser dualUser = new LoginUser().setId(11L).setUserType(UserTypeEnum.ADMIN.getValue())
+                .setInfo(Map.of(LoginUser.INFO_KEY_DEPT_ID, "101"));
         when(permissionApi.hasAnyRoles(eq(11L), any(String.class))).thenAnswer(invocation ->
                 List.of("personnel_hr", "personnel_plant1_maintainer").contains(invocation.getArgument(1)));
         when(deptApi.getChildDeptList(101L)).thenReturn(List.of(new DeptRespDTO().setId(106L)));
@@ -230,16 +233,88 @@ class PersonnelScopeResolverTest extends BaseMockitoUnitTest {
                 .setInfo(Map.of(LoginUser.INFO_KEY_DEPT_ID, "not-a-number"));
         when(permissionApi.hasAnyRoles(eq(7L), any(String.class))).thenAnswer(invocation ->
                 List.of("personnel_plant1_maintainer", "personnel_field_supervisor").contains(invocation.getArgument(1)));
-        when(deptApi.getChildDeptList(101L)).thenReturn(null);
         when(permissionApi.getDeptDataPermission(7L)).thenReturn(
                 new cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO().setDeptIds(null));
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(user);
             PersonnelScope scope = resolver.resolve();
-            assertTrue(scope.canRead(101L, "PLANT_1", "Goumeri", "OWN_DIRECT"));
+            assertFalse(scope.canRead(101L, "PLANT_1", "Goumeri", "OWN_DIRECT"));
             assertFalse(scope.canRead(102L, "PLANT_1", "Goumeri", "OWN_DIRECT"));
             assertTrue(scope.writeScope().isEmpty());
             assertFalse(scope.canExport());
+        }
+    }
+
+    @Test
+    void maintainersBindToOwnDepartmentAndContractorMaintainerIncludesPureContractors() {
+        LoginUser pipelinePlant1 = new LoginUser().setId(21L).setUserType(UserTypeEnum.ADMIN.getValue())
+                .setInfo(Map.of(LoginUser.INFO_KEY_DEPT_ID, "102"));
+        LoginUser campNiamey = new LoginUser().setId(22L).setUserType(UserTypeEnum.ADMIN.getValue())
+                .setInfo(Map.of(LoginUser.INFO_KEY_DEPT_ID, "118"));
+        LoginUser contractorPlant2 = new LoginUser().setId(23L).setUserType(UserTypeEnum.ADMIN.getValue())
+                .setInfo(Map.of(LoginUser.INFO_KEY_DEPT_ID, "123"));
+        LoginUser rootMaintainer = new LoginUser().setId(24L).setUserType(UserTypeEnum.ADMIN.getValue())
+                .setInfo(Map.of(LoginUser.INFO_KEY_DEPT_ID, "100"));
+
+        when(permissionApi.hasAnyRoles(eq(21L), any(String.class))).thenAnswer(inv -> "personnel_plant1_maintainer".equals(inv.getArgument(1)));
+        when(permissionApi.hasAnyRoles(eq(22L), any(String.class))).thenAnswer(inv -> "personnel_niamey_maintainer".equals(inv.getArgument(1)));
+        when(permissionApi.hasAnyRoles(eq(23L), any(String.class))).thenAnswer(inv -> "personnel_plant2_maintainer".equals(inv.getArgument(1)));
+        when(permissionApi.hasAnyRoles(eq(24L), any(String.class))).thenAnswer(inv -> "personnel_plant1_maintainer".equals(inv.getArgument(1)));
+        lenient().when(deptApi.getChildDeptList(anyLong())).thenReturn(List.of());
+        lenient().when(deptApi.getParentDeptList(anyLong())).thenReturn(List.of());
+
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(pipelinePlant1);
+            PersonnelScope s1 = resolver.resolve();
+            assertTrue(s1.canRead(102L, "PLANT_2", "Koulele", "OWN_DIRECT"));
+            assertTrue(s1.canWrite(102L, "PLANT_1", "Goumeri", "OWN_DIRECT"));
+            assertTrue(s1.canDelete(102L, "PLANT_1", "Sokor", "DEPT_MANAGED_CONTRACTOR"));
+            assertFalse(s1.canWrite(102L, "PLANT_2", "Dibeilla", "OWN_DIRECT"));
+            assertFalse(s1.canWrite(101L, "PLANT_1", "Goumeri", "OWN_DIRECT"));
+            assertFalse(s1.canWrite(102L, "PLANT_1", "Goumeri", "PURE_CONTRACTOR"));
+
+            security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(campNiamey);
+            PersonnelScope s2 = resolver.resolve();
+            assertTrue(s2.canRead(118L, null, "Niamey", "OWN_DIRECT"));
+            assertTrue(s2.canWrite(118L, null, "Niamey", "OWN_DIRECT"));
+            assertFalse(s2.canRead(118L, "PLANT_1", "Goumeri", "OWN_DIRECT"));
+            assertFalse(s2.canWrite(101L, null, "Niamey", "OWN_DIRECT"));
+
+            security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(contractorPlant2);
+            PersonnelScope s3 = resolver.resolve();
+            assertTrue(s3.canRead(123L, "PLANT_1", "Goumeri", "PURE_CONTRACTOR"));
+            assertTrue(s3.canWrite(123L, "PLANT_2", "Dibeilla", "PURE_CONTRACTOR"));
+            assertTrue(s3.canDelete(123L, "PLANT_2", "Koulele", "PURE_CONTRACTOR"));
+            assertFalse(s3.canWrite(123L, "PLANT_1", "Goumeri", "PURE_CONTRACTOR"));
+            assertFalse(s3.canWrite(102L, "PLANT_2", "Koulele", "PURE_CONTRACTOR"));
+
+            security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(rootMaintainer);
+            PersonnelScope s4 = resolver.resolve();
+            assertTrue(s4.readScope().isEmpty());
+            assertTrue(s4.writeScope().isEmpty());
+            assertFalse(s4.canExport());
+        }
+    }
+
+    @Test
+    void nonMaintainersSkipMaintainerDeptQueriesAndLeaderQueriesChildTreeOnce() {
+        LoginUser admin = new LoginUser().setId(31L).setUserType(UserTypeEnum.ADMIN.getValue())
+                .setInfo(Map.of(LoginUser.INFO_KEY_DEPT_ID, "103"));
+        LoginUser leader = new LoginUser().setId(32L).setUserType(UserTypeEnum.ADMIN.getValue())
+                .setInfo(Map.of(LoginUser.INFO_KEY_DEPT_ID, "102"));
+        when(permissionApi.hasAnyRoles(eq(31L), any(String.class))).thenAnswer(inv -> "personnel_admin".equals(inv.getArgument(1)));
+        when(permissionApi.hasAnyRoles(eq(32L), any(String.class))).thenAnswer(inv -> "personnel_dept_leader".equals(inv.getArgument(1)));
+        when(deptApi.getChildDeptList(102L)).thenReturn(List.of());
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(admin);
+            resolver.resolve();
+            verify(deptApi, never()).getChildDeptList(103L);
+            verify(deptApi, never()).getParentDeptList(anyLong());
+
+            security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(leader);
+            resolver.resolve();
+            verify(deptApi, times(1)).getChildDeptList(102L);
+            verify(deptApi, never()).getParentDeptList(anyLong());
         }
     }
 }

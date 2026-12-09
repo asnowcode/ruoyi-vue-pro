@@ -23,7 +23,9 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static cn.hutool.core.collection.ListUtil.toList;
@@ -296,6 +298,23 @@ public class PermissionServiceTest extends BaseDbUnitTest {
         Set<Long> result = permissionService.getUserRoleIdListByUserId(userId);
         // 断言
         assertEquals(asSet(10L, 20L), result);
+    }
+
+    @Test
+    public void testGetUserRoleIdMapByUserIds() {
+        // 空入参直接返回空 Map
+        assertTrue(permissionService.getUserRoleIdMapByUserIds(Collections.emptyList()).isEmpty());
+        // mock 数据
+        userRoleMapper.insert(randomPojo(UserRoleDO.class, o -> o.setUserId(1L).setRoleId(10L)));
+        userRoleMapper.insert(randomPojo(UserRoleDO.class, o -> o.setUserId(1L).setRoleId(20L)));
+        userRoleMapper.insert(randomPojo(UserRoleDO.class, o -> o.setUserId(2L).setRoleId(30L)));
+
+        // 调用
+        Map<Long, Set<Long>> result = permissionService.getUserRoleIdMapByUserIds(asSet(1L, 2L, 3L));
+        // 断言
+        assertEquals(asSet(10L, 20L), result.get(1L));
+        assertEquals(asSet(30L), result.get(2L));
+        assertNull(result.get(3L));
     }
 
     @Test

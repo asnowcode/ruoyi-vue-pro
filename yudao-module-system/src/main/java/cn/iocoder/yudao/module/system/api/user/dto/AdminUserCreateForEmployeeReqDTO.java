@@ -15,7 +15,7 @@ import java.util.Set;
 public class AdminUserCreateForEmployeeReqDTO {
 
     @NotBlank(message = "用户账号不能为空")
-    @Pattern(regexp = "^[a-zA-Z0-9]{4,30}$", message = "用户账号由 4-30 位数字、字母组成")
+    @Pattern(regexp = "^[a-zA-Z0-9][a-zA-Z0-9_.-]{3,29}$", message = "用户账号需为 4-30 位，字母或数字开头，支持字母、数字、_、-、.")
     private String username;
 
     @NotBlank(message = "密码不能为空")

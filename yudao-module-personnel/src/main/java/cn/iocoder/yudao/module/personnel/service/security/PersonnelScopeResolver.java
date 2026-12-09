@@ -20,6 +20,7 @@ public class PersonnelScopeResolver {
     private static final String CONTEXT_KEY = PersonnelScopeResolver.class.getName();
     public static final Long ORG_ROOT_DEPT_ID = 100L;
     public static final Long PRODUCTION_DEPT_ID = 101L;
+    public static final Long CONTRACTOR_DEPT_ID = 123L;
     public static final List<String> AREAS = List.of("Goumeri", "Sokor", "Jaouro", "Dibeilla", "Koulele", "Niamey");
 
     @Resource
@@ -64,24 +65,42 @@ public class PersonnelScopeResolver {
             write.add(new PersonnelScope.Scope(Set.of(), Set.of(), Set.of(), false));
             canExport = true;
         }
-        for (int plant = 1; plant <= 2; plant++) {
-            if (permissionApi.hasAnyRoles(userId, "personnel_plant" + plant + "_maintainer")) {
-                Set<Long> departments = deptTree(PRODUCTION_DEPT_ID);
-                PersonnelScope.Scope plantWrite = new PersonnelScope.Scope(departments, Set.of("PLANT_" + plant), Set.of(), true);
-                read.add(new PersonnelScope.Scope(departments, Set.of(), Set.of(), true));
+        Long userDeptId = parseDeptId(user);
+        boolean validMaintainerDept = userDeptId != null && !ORG_ROOT_DEPT_ID.equals(userDeptId);
+        boolean plant1 = permissionApi.hasAnyRoles(userId, "personnel_plant1_maintainer");
+        boolean plant2 = permissionApi.hasAnyRoles(userId, "personnel_plant2_maintainer");
+        boolean niameyMaintainer = permissionApi.hasAnyRoles(userId, "personnel_niamey_maintainer");
+        Set<Long> userDeptTree = null;
+        if ((plant1 || plant2 || niameyMaintainer) && validMaintainerDept) {
+            userDeptTree = deptTree(userDeptId);
+            boolean excludePureContractor = !isContractorDept(userDeptId);
+            if (plant1) {
+                PersonnelScope.Scope plantWrite = new PersonnelScope.Scope(
+                        userDeptTree, Set.of("PLANT_1"), Set.of(), excludePureContractor);
+                read.add(new PersonnelScope.Scope(userDeptTree, Set.of(), Set.of(), excludePureContractor));
                 write.add(plantWrite);
                 delete.add(plantWrite);
                 canExport = true;
                 maintainer = true;
             }
-        }
-        if (permissionApi.hasAnyRoles(userId, "personnel_niamey_maintainer")) {
-            PersonnelScope.Scope niamey = new PersonnelScope.Scope(deptTree(PRODUCTION_DEPT_ID), Set.of(), Set.of("Niamey"), true);
-            read.add(niamey);
-            write.add(niamey);
-            delete.add(niamey);
-            canExport = true;
-            maintainer = true;
+            if (plant2) {
+                PersonnelScope.Scope plantWrite = new PersonnelScope.Scope(
+                        userDeptTree, Set.of("PLANT_2"), Set.of(), excludePureContractor);
+                read.add(new PersonnelScope.Scope(userDeptTree, Set.of(), Set.of(), excludePureContractor));
+                write.add(plantWrite);
+                delete.add(plantWrite);
+                canExport = true;
+                maintainer = true;
+            }
+            if (niameyMaintainer) {
+                PersonnelScope.Scope niamey = new PersonnelScope.Scope(
+                        userDeptTree, Set.of(), Set.of("Niamey"), excludePureContractor);
+                read.add(niamey);
+                write.add(niamey);
+                delete.add(niamey);
+                canExport = true;
+                maintainer = true;
+            }
         }
         for (String area : AREAS) {
             if (permissionApi.hasAnyRoles(userId, "personnel_area_chief_" + area.toLowerCase(java.util.Locale.ROOT))) {
@@ -91,9 +110,10 @@ public class PersonnelScopeResolver {
         }
         boolean leader = permissionApi.hasAnyRoles(userId, "personnel_dept_leader");
         if (leader || supervisor) {
-            String deptId = user.getInfo() == null ? null : user.getInfo().get(LoginUser.INFO_KEY_DEPT_ID);
-            if (deptId != null && deptId.matches("[0-9]{1,18}")) {
-                read.add(new PersonnelScope.Scope(deptTree(Long.valueOf(deptId)), Set.of(), Set.of(), !supervisor, true));
+            if (userDeptId != null) {
+                // 部门领导与现场监督均可见本部门（及下级路）内含纯承包商在内的全部人员
+                Set<Long> leaderDepts = userDeptTree != null ? userDeptTree : deptTree(userDeptId);
+                read.add(new PersonnelScope.Scope(leaderDepts, Set.of(), Set.of(), false, true));
             }
             if (supervisor) {
                 var assigned = permissionApi.getDeptDataPermission(userId);
@@ -108,6 +128,23 @@ public class PersonnelScopeResolver {
         return new PersonnelScope(read, supervisor ? List.of() : write, supervisor ? List.of() : delete,
                 canExport && !supervisor, supervisor, admin,
                 (admin || hr) && !supervisor, (admin || maintainer) && !supervisor);
+    }
+
+    private Long parseDeptId(LoginUser user) {
+        String deptId = user.getInfo() == null ? null : user.getInfo().get(LoginUser.INFO_KEY_DEPT_ID);
+        if (deptId == null || !deptId.matches("[0-9]{1,18}")) {
+            return null;
+        }
+        Long parsed = Long.valueOf(deptId);
+        return parsed > 0 ? parsed : null;
+    }
+
+    private boolean isContractorDept(Long deptId) {
+        if (CONTRACTOR_DEPT_ID.equals(deptId)) {
+            return true;
+        }
+        List<DeptRespDTO> parents = deptApi.getParentDeptList(deptId);
+        return parents != null && parents.stream().anyMatch(parent -> CONTRACTOR_DEPT_ID.equals(parent.getId()));
     }
 
     private Set<Long> deptTree(Long deptId) {

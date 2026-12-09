@@ -105,7 +105,7 @@ public class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
         List<PersonnelPositionSectionDO> seededRows = parseSeedPositions(sql);
         assertEquals(132, seededRows.size());
         List<PersonnelCertificateTypeDO> seededCerts = parseSeedCertificates(sql);
-        assertEquals(12, seededCerts.size());
+        assertEquals(8, seededCerts.size());
         AtomicReference<List<PersonnelPositionSectionDO>> redisStore = new AtomicReference<>(List.of());
         when(positionSectionRedisDAO.getAll()).thenAnswer(inv -> redisStore.get());
         doAnswer(inv -> {
@@ -139,7 +139,7 @@ public class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
 
         // 1st read: cache miss -> queries DB once and persists Redis Hash Map
         assertEquals(132, service.getPositions().size());
-        assertEquals(12, service.getCertificates().size());
+        assertEquals(8, service.getCertificates().size());
         verify(positionSectionMapper, times(1)).selectEnabledList();
         verify(positionSectionRedisDAO, times(1)).putAll(seededRows);
         verify(certificateTypeMapper, times(1)).selectEnabledList();
@@ -150,13 +150,13 @@ public class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
         verify(positionSectionMapper, times(1)).selectEnabledList();
         verify(certificateTypeMapper, times(1)).selectEnabledList();
 
-        // Verify multi-select certificates normalization (including H₂S alias, NONE/无 -> null, invalid rejection)
+        // Verify multi-select certificates normalization (including H2S/H₂S alias, NONE/无 -> null, invalid rejection)
         assertNull(snapshot.normalizeCertificates(null));
         assertNull(snapshot.normalizeCertificates(""));
         assertNull(snapshot.normalizeCertificates("无"));
-        assertEquals("电工证, 气体检测员证 (AGT), 硫化氢防护证 (H2S)",
-                snapshot.normalizeCertificates("硫化氢防护证（H₂S）, 电工证, AGT, 无"));
-        assertThrows(ServiceException.class, () -> snapshot.normalizeCertificates("电工证, 不存在的证"));
+        assertEquals("高压电工证, 井控证, 硫化氢",
+                snapshot.normalizeCertificates("H₂S, 高压电工证, WELL_CONTROL, 无"));
+        assertThrows(ServiceException.class, () -> snapshot.normalizeCertificates("高压电工证, 不存在的证"));
 
         // Verify exact 1:1 auto-mapping across all sections
         assertEquals(103L, snapshot.resolvePositionSection(101L, "Deputy Manager", null));

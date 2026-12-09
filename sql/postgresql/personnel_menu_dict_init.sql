@@ -407,7 +407,7 @@ FROM (VALUES
 ) AS seed(id, dept_id, position_name, section_code, section_name, section_dept_id, sort, status, remark);
 
 
--- Employee multi-select certificates column + dedicated certificate type table (12 canonical options).
+-- Employee multi-select certificates column + dedicated certificate type table (8 canonical options).
 ALTER TABLE personnel_employee ADD COLUMN IF NOT EXISTS certificates varchar(500) NULL;
 
 CREATE TABLE IF NOT EXISTS personnel_certificate_type (
@@ -432,18 +432,14 @@ DELETE FROM personnel_certificate_type WHERE tenant_id = 1 AND id BETWEEN 501201
 INSERT INTO personnel_certificate_type (id, code, name, english_name, sort, status, remark, creator, create_time, updater, update_time, deleted, tenant_id)
 SELECT id, code, name, english_name, sort, status, remark, 'admin', CURRENT_TIMESTAMP, 'admin', CURRENT_TIMESTAMP, 0, 1
 FROM (VALUES
-    (501201, 'ELECTRICIAN', '电工证', 'Electrician Cert.', 1, 0, '高压/低压电工特种作业证'),
-    (501202, 'AUTO_MECHANIC', '汽修证', 'Auto Mechanic Cert.', 2, 0, '车辆/内燃机/动力设备维修'),
-    (501203, 'AGT', '气体检测员证 (AGT)', 'Authorized Gas Tester (AGT)', 3, 0, '作业前 H2S/可燃气/氧含量检测授权'),
-    (501204, 'H2S', '硫化氢防护证 (H2S)', 'H2S Safety Cert.', 4, 0, '含硫场站及井场硫化氢防护上岗证'),
-    (501205, 'WELDER', '焊工证', 'Welder Cert.', 5, 0, '熔化焊接与热切割特种作业证'),
-    (501206, 'INSTRUMENT_EX', '仪表/防爆电气证', 'Instrument / Ex Cert.', 6, 0, '仪表与防爆电气维护资质'),
-    (501207, 'WORKING_AT_HEIGHT', '高处作业证', 'Working at Height Cert.', 7, 0, '塔器/架空管线/电站登高检修'),
-    (501208, 'CONFINED_SPACE', '受限空间作业证', 'Confined Space Cert.', 8, 0, '储罐/分离器/容器内部作业'),
-    (501209, 'PRESSURE_BOILER', '压力容器/锅炉操作证', 'Pressure Vessel / Boiler Cert.', 9, 0, 'CPF/FPF 加热炉与压力容器操作'),
-    (501210, 'LIFTING_RIGGING', '起重/吊装证', 'Lifting / Rigging Cert.', 10, 0, '场站大修吊装指挥与司索'),
-    (501211, 'FIRST_AID_FIRE', '急救/消防证', 'First Aid / Fire Fighting', 11, 0, '应急兼职救援与现场 QHSE'),
-    (501212, 'NONE', '无', 'None', 12, 0, '无特种作业持证要求人员（默认留空）')
+    (501201, 'HIGH_VOLTAGE_ELECTRICIAN', '高压电工证', 'High Voltage Electrician Cert.', 1, 0, '高压电工作业特种作业操作证'),
+    (501202, 'LOW_VOLTAGE_ELECTRICIAN', '低压电工证', 'Low Voltage Electrician Cert.', 2, 0, '低压电工作业特种作业操作证'),
+    (501203, 'HAZMAT_MANAGEMENT', '危化品管理证', 'Hazmat Management Cert.', 3, 0, '危险化学品安全管理资质证'),
+    (501204, 'SPECIAL_EQUIPMENT_OPERATOR', '特种设备操作证', 'Special Equipment Operator Cert.', 4, 0, '特种设备作业人员操作证'),
+    (501205, 'SPECIAL_EQUIPMENT_SAFETY_MGR', '特种设备安全管理', 'Special Equipment Safety Management', 5, 0, '特种设备安全管理人员证'),
+    (501206, 'WELL_CONTROL', '井控证', 'Well Control Cert.', 6, 0, '石油天然气钻井/井下作业井控证'),
+    (501207, 'H2S', '硫化氢', 'H2S Safety Cert.', 7, 0, '硫化氢防护与检测上岗证'),
+    (501208, 'NONE', '无', 'None', 8, 0, '无特种作业持证要求人员（默认留空）')
 ) AS seed(id, code, name, english_name, sort, status, remark);
 
 COMMIT;

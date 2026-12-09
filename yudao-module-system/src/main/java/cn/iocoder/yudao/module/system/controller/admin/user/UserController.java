@@ -11,9 +11,12 @@ import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.*;
 import cn.iocoder.yudao.module.system.convert.user.UserConvert;
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.enums.common.SexEnum;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
+import cn.iocoder.yudao.module.system.service.permission.PermissionService;
+import cn.iocoder.yudao.module.system.service.permission.RoleService;
 import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -31,12 +34,18 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPORT;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
+import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
 
 @Tag(name = "管理后台 - 用户")
@@ -49,6 +58,10 @@ public class UserController {
     private AdminUserService userService;
     @Resource
     private DeptService deptService;
+    @Resource
+    private PermissionService permissionService;
+    @Resource
+    private RoleService roleService;
 
     @PostMapping("/create")
     @Operation(summary = "新增用户")
@@ -112,8 +125,9 @@ public class UserController {
         // 拼接数据
         Map<Long, DeptDO> deptMap = deptService.getDeptMap(
                 convertList(pageResult.getList(), AdminUserDO::getDeptId));
-        return success(new PageResult<>(UserConvert.INSTANCE.convertList(pageResult.getList(), deptMap),
-                pageResult.getTotal()));
+        List<UserRespVO> resultList = UserConvert.INSTANCE.convertList(pageResult.getList(), deptMap);
+        fillUserRoles(resultList);
+        return success(new PageResult<>(resultList, pageResult.getTotal()));
     }
 
     @GetMapping("/list")
@@ -127,7 +141,9 @@ public class UserController {
         }
         // 拼接数据
         Map<Long, DeptDO> deptMap = deptService.getDeptMap(convertSet(list, AdminUserDO::getDeptId));
-        return success(UserConvert.INSTANCE.convertList(list, deptMap));
+        List<UserRespVO> resultList = UserConvert.INSTANCE.convertList(list, deptMap);
+        fillUserRoles(resultList);
+        return success(resultList);
     }
 
     @GetMapping({"/list-all-simple", "/simple-list"})
@@ -154,7 +170,34 @@ public class UserController {
         }
         // 拼接数据
         DeptDO dept = deptService.getDept(user.getDeptId());
-        return success(UserConvert.INSTANCE.convert(user, dept));
+        UserRespVO respVO = UserConvert.INSTANCE.convert(user, dept);
+        fillUserRoles(Collections.singletonList(respVO));
+        return success(respVO);
+    }
+
+    private void fillUserRoles(List<UserRespVO> users) {
+        if (CollUtil.isEmpty(users)) {
+            return;
+        }
+        Set<Long> userIds = convertSet(users, UserRespVO::getId);
+        Map<Long, Set<Long>> userRoleIdMap = permissionService.getUserRoleIdMapByUserIds(userIds);
+        Set<Long> allRoleIds = userRoleIdMap.values().stream()
+                .flatMap(Set::stream)
+                .collect(Collectors.toSet());
+        Map<Long, RoleDO> roleMap = CollUtil.isEmpty(allRoleIds)
+                ? Collections.emptyMap()
+                : convertMap(roleService.getRoleList(allRoleIds), RoleDO::getId);
+        for (UserRespVO user : users) {
+            Set<Long> roleIds = userRoleIdMap.getOrDefault(user.getId(), Collections.emptySet());
+            List<RoleDO> matchedRoles = roleIds.stream()
+                    .map(roleMap::get)
+                    .filter(Objects::nonNull)
+                    .sorted(Comparator.comparing(RoleDO::getSort, Comparator.nullsLast(Integer::compareTo))
+                            .thenComparing(RoleDO::getId, Comparator.nullsLast(Long::compareTo)))
+                    .toList();
+            user.setRoleIds(matchedRoles.stream().map(RoleDO::getId).collect(Collectors.toCollection(LinkedHashSet::new)));
+            user.setRoleNames(convertList(matchedRoles, RoleDO::getName));
+        }
     }
 
     @GetMapping("/export-excel")

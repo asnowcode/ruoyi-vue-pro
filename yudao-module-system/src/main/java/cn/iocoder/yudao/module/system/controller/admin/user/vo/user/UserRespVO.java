@@ -9,6 +9,7 @@ import org.apache.fesod.sheet.annotation.ExcelIgnoreUnannotated;
 import org.apache.fesod.sheet.annotation.ExcelProperty;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Set;
 
 @Schema(description = "管理后台 - 用户信息 Response VO")
@@ -39,6 +40,12 @@ public class UserRespVO{
 
     @Schema(description = "岗位编号数组", example = "1")
     private Set<Long> postIds;
+
+    @Schema(description = "角色编号数组", example = "[50101]")
+    private Set<Long> roleIds;
+
+    @Schema(description = "角色名称数组", example = "[\"人员管理员\"]")
+    private List<String> roleNames;
 
     @Schema(description = "用户邮箱", example = "yudao@iocoder.cn")
     @ExcelProperty("用户邮箱")
