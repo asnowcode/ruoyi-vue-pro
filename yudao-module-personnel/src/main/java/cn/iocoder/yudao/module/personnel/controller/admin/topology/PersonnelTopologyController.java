@@ -25,6 +25,14 @@ public class PersonnelTopologyController {
     @PreAuthorize("@ss.hasPermission('personnel:employee:query')")
     public CommonResult<List<PersonnelPositionTopologyRespVO>> getPositions() {
         return success(topologyService.getPositions().stream().map(position -> new PersonnelPositionTopologyRespVO(
-                position.deptId(), position.positionName(), position.defaultSectionDeptId(), position.allowedSectionDeptIds())).toList());
+                position.deptId(), position.positionName(), position.defaultSectionDeptId(),
+                position.allowedSectionDeptIds(), position.sectionCode(), position.sectionName())).toList());
+    }
+
+    @GetMapping("/certificates")
+    @PreAuthorize("@ss.hasPermission('personnel:employee:query')")
+    public CommonResult<List<PersonnelCertificateTopologyRespVO>> getCertificates() {
+        return success(topologyService.getCertificates().stream().map(cert -> new PersonnelCertificateTopologyRespVO(
+                cert.code(), cert.name(), cert.englishName(), cert.sort())).toList());
     }
 }

@@ -5,9 +5,13 @@ import cn.iocoder.yudao.framework.security.core.LoginUser;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.personnel.PersonnelV2TestSupport;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.topology.PersonnelPositionSectionDO;
+import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMapper;
+import cn.iocoder.yudao.module.personnel.dal.mysql.topology.PersonnelPositionSectionMapper;
+import cn.iocoder.yudao.module.personnel.dal.redis.PersonnelPositionSectionRedisDAO;
 import cn.iocoder.yudao.module.personnel.service.excel.adapter.RosterGeneralExcelAdapter;
 import cn.iocoder.yudao.module.personnel.service.topology.PersonnelDictTopologyServiceImpl;
-import cn.iocoder.yudao.module.personnel.dal.mysql.employee.PersonnelEmployeeMapper;
+import cn.iocoder.yudao.module.personnel.service.topology.PersonnelDictTopologyServiceTest;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import org.apache.fesod.sheet.FesodSheet;
 import org.junit.jupiter.api.Test;
@@ -36,11 +40,21 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
                 null, "Engineer", null, "ON_DUTY_DAY", null, null, null));
     }
 
+    private List<List<String>> legacy25Headers() {
+        List<List<String>> list = new ArrayList<>();
+        for (int i = 0; i < RosterGeneralExcelAdapter.CHINESE_HEADERS.size(); i++) {
+            if ("持证情况".equals(RosterGeneralExcelAdapter.CHINESE_HEADERS.get(i))) {
+                continue;
+            }
+            list.add(List.of(RosterGeneralExcelAdapter.CHINESE_HEADERS.get(i),
+                    RosterGeneralExcelAdapter.ENGLISH_HEADERS.get(i)));
+        }
+        return list;
+    }
+
     private MockMultipartFile file(List<List<Object>> rows) {
         var out = new ByteArrayOutputStream();
-        var headers = IntStream.range(0, 25).mapToObj(i -> List.of(RosterGeneralExcelAdapter.CHINESE_HEADERS.get(i),
-                RosterGeneralExcelAdapter.ENGLISH_HEADERS.get(i))).toList();
-        FesodSheet.write(out).head(headers).sheet().doWrite(rows);
+        FesodSheet.write(out).head(legacy25Headers()).sheet().doWrite(rows);
         return new MockMultipartFile("file", "roster.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", out.toByteArray());
     }
 
@@ -102,8 +116,8 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
 
     @Test
     void storedScopeCannotBeBypassedByChangingIncomingDepartmentOrArea() throws Exception {
-        var old = insert("E1"); old.setDeptId(50104L); employeeMapper.updateById(old);
-        scope(false, Set.of(50103L), Set.of("PLANT_1"), false);
+        var old = insert("E1"); old.setDeptId(118L); employeeMapper.updateById(old);
+        scope(false, Set.of(102L), Set.of("PLANT_1"), false);
         var file = file(List.of(row("E1"))); var preview = importService.previewImport(file);
         assertFalse(preview.isValid());
         assertEquals("IMPORT_OUT_OF_WRITE_SCOPE", preview.getErrors().getFirst().getCode());
@@ -113,7 +127,7 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
 
     @Test
     void targetScopeRejectsAnotherPlantAndPureContractor() throws Exception {
-        scope(false, Set.of(50103L), Set.of("PLANT_1"), false);
+        scope(false, Set.of(102L), Set.of("PLANT_1"), false);
         var outside = row("E1"); outside.set(14, "Koulele");
         var contractor = row("E2"); contractor.set(17, "PURE_CONTRACTOR");
         var preview = importService.previewImport(file(List.of(outside, contractor)));
@@ -140,7 +154,7 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         var staticFile = file(List.of(row("E1"))); var staticPreview = importService.previewImport(staticFile);
         assertTrue(staticPreview.isValid());
         assertEquals(1, importService.commitImport(staticFile, staticPreview.getFileSha256()).getUpdatedCount());
-        scope(false, Set.of(50103L), Set.of("PLANT_2"), false);
+        scope(false, Set.of(102L), Set.of("PLANT_2"), false);
         assertServiceException(() -> importService.commitImport(staticFile, staticPreview.getFileSha256()), IMPORT_CONFLICT_UNRESOLVED);
     }
 
@@ -149,7 +163,7 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         var raw = row("E1"); raw.set(0, "生产部"); raw.set(1, "运行路");
         var file = file(List.of(raw)); var preview = importService.previewImport(file); assertTrue(preview.isValid());
         importService.commitImport(file, preview.getFileSha256());
-        assertEquals(50108L, employeeMapper.selectList().getFirst().getDeptId());
+        assertEquals(106L, employeeMapper.selectList().getFirst().getDeptId());
         raw.set(2, "E2"); raw.set(1, null);
         var auto = importService.previewImport(file(List.of(raw))); assertTrue(auto.isValid(), auto.getErrors().toString());
         raw.set(1, "invalid");
@@ -185,20 +199,20 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
     }
 
     @Test
-    void real340RowWorkbookPreviewsWithZeroErrorsAndCreatesAllRows() throws Exception {
+    void real20261209WorkbookPreviewsWithZeroErrorsAndCreatesAllRows() throws Exception {
         wireRealSeedTopology();
 
         byte[] bytes;
-        try (var stream = getClass().getResourceAsStream("/excel/roster_production_340.xlsx")) {
-            assertNotNull(stream, "340-row workbook resource missing");
+        try (var stream = getClass().getResourceAsStream("/excel/roster_production_20261209.xlsx")) {
+            assertNotNull(stream, "20261209 24-column workbook resource missing");
             bytes = stream.readAllBytes();
         }
-        var workbook = new MockMultipartFile("file", "roster_production_340.xlsx",
+        var workbook = new MockMultipartFile("file", "roster_production_20261209.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes);
         var preview = importService.previewImport(workbook);
         assertTrue(preview.isValid(), () -> "errors=" + preview.getErrors().size() + " sample=" + preview.getErrors().stream().limit(5).toList());
         assertEquals(0, preview.getErrors().size());
-        assertEquals(340, preview.getCreateCount());
+        assertEquals(333, preview.getCreateCount());
         assertEquals(0, preview.getUpdateCount());
     }
 
@@ -243,16 +257,14 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", narrowOut.toByteArray())), IMPORT_FILE_INVALID);
         // 25 columns with one unknown header -> IMPORT_FILE_INVALID
         var badHeaderOut = new ByteArrayOutputStream();
-        var badHeaders = new ArrayList<>(IntStream.range(0, 25).mapToObj(i -> List.of(
-                RosterGeneralExcelAdapter.CHINESE_HEADERS.get(i), RosterGeneralExcelAdapter.ENGLISH_HEADERS.get(i))).toList());
+        var badHeaders = new ArrayList<>(legacy25Headers());
         badHeaders.set(24, List.of("未知列", "Unknown Column"));
         FesodSheet.write(badHeaderOut).head(badHeaders).sheet().doWrite(List.of(row("E1")));
         assertServiceException(() -> importService.previewImport(new MockMultipartFile("file", "bad-header.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", badHeaderOut.toByteArray())), IMPORT_FILE_INVALID);
         // English-only duplicate header rows + blank row inside sheet are accepted cleanly
         var enOut = new ByteArrayOutputStream();
-        var enHeaders = IntStream.range(0, 25).mapToObj(i -> List.of(
-                RosterGeneralExcelAdapter.ENGLISH_HEADERS.get(i), RosterGeneralExcelAdapter.ENGLISH_HEADERS.get(i))).toList();
+        var enHeaders = legacy25Headers().stream().map(h -> List.of(h.get(1), h.get(1))).toList();
         var blankRow = new ArrayList<Object>(Collections.nCopies(25, ""));
         FesodSheet.write(enOut).head(enHeaders).sheet().doWrite(List.of(blankRow, row("E1")));
         var enPreview = importService.previewImport(new MockMultipartFile("file", "en.xlsx",
@@ -308,24 +320,37 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
     }
 
     @Test
-    void importsCleanedThreeHundredFortyRowFixture() throws Exception {
+    void importsNewTwentyFourColumnTemplateWithoutSectionColumnAndAutoMapsSections() throws Exception {
         byte[] bytes;
-        try (var stream = getClass().getResourceAsStream("/excel/roster_production_340.xlsx")) {
+        try (var stream = getClass().getResourceAsStream("/excel/roster_production_20261209.xlsx")) {
             assertNotNull(stream);
             bytes = stream.readAllBytes();
         }
         wireRealSeedTopology();
-        var fixture = new MockMultipartFile("file", "roster_v2_340.xlsx",
+        var fixture = new MockMultipartFile("file", "roster_v2_20261209.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes);
         var preview = importService.previewImport(fixture);
         assertTrue(preview.isValid(), "Errors: " + preview.getErrors().stream().limit(10).toList());
-        assertEquals(340, preview.getCreateCount());
+        assertEquals(333, preview.getCreateCount());
         var commit = importService.commitImport(fixture, preview.getFileSha256());
-        assertEquals(340, commit.getCreatedCount());
+        assertEquals(333, commit.getCreatedCount());
+
+        // Verify auto-mapped sections from personnel_position_section (no Section column in Excel!)
+        var byNo = employeeMapper.selectList().stream()
+                .collect(Collectors.toMap(e -> e.getEmployeeNo(), e -> e));
+        assertEquals(103L, byNo.get("NP0001").getDeptId()); // Deputy Manager -> 管理层
+        assertEquals(124L, byNo.get("NP0008").getDeptId()); // Foreman Assistant-FSF -> 生产支持
+        assertEquals(125L, byNo.get("NP0335").getDeptId()); // Production Engineer -> 生产路
+        assertEquals(126L, byNo.get("NP0329").getDeptId()); // ESP Engineer -> 厂家技服人员
+        assertEquals(112L, byNo.get("NP0312").getDeptId()); // System Engineer -> 维护路
+        assertEquals(112L, byNo.get("NP0148").getDeptId()); // Supervisor -> 维护路
     }
 
-    /** Stubs the mocked DeptApi / TopologyService with the real seeded 50101 tree and infra_config values. */
-    private ConfigApi wireRealSeedTopology() throws Exception {
+    private record SeedWiring(ConfigApi configApi, PersonnelPositionSectionMapper positionMapper,
+                              PersonnelPositionSectionRedisDAO redisDAO) { }
+
+    /** Stubs DeptApi / TopologyService with the real seeded 100 tree, 9 sections, and 132 position rows. */
+    private SeedWiring wireRealSeedTopology() throws Exception {
         Path root = Path.of("").toAbsolutePath();
         while (!Files.isRegularFile(root.resolve("sql/postgresql/personnel_menu_dict_init.sql"))) {
             root = root.getParent();
@@ -333,24 +358,40 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         }
         String sql = Files.readString(root.resolve("sql/postgresql/personnel_menu_dict_init.sql"));
         ConfigApi configApi = mock(ConfigApi.class);
-        for (String key : List.of(AREAS_KEY, VACATION_KEY, POSITIONS_KEY)) {
+        for (String key : List.of(AREAS_KEY, VACATION_KEY)) {
             var matcher = Pattern.compile(Pattern.quote(key) + "', '((?:''|[^'])*+)'").matcher(sql);
             assertTrue(matcher.find(), key);
             when(configApi.getConfigValueByKey(key)).thenReturn(matcher.group(1).replace("''", "'"));
         }
+        List<PersonnelPositionSectionDO> seededPositions = PersonnelDictTopologyServiceTest.parseSeedPositions(sql);
+        assertEquals(132, seededPositions.size());
+        PersonnelPositionSectionMapper positionMapper = mock(PersonnelPositionSectionMapper.class);
+        when(positionMapper.selectEnabledList()).thenReturn(seededPositions);
+        PersonnelPositionSectionRedisDAO redisDAO = mock(PersonnelPositionSectionRedisDAO.class);
+        var redisStore = new java.util.concurrent.atomic.AtomicReference<List<PersonnelPositionSectionDO>>(List.of());
+        when(redisDAO.getAll()).thenAnswer(inv -> redisStore.get());
+        doAnswer(inv -> {
+            redisStore.set(List.copyOf(inv.getArgument(0)));
+            return null;
+        }).when(redisDAO).putAll(anyList());
+
         Integer enabled = cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus();
         List<DeptRespDTO> allDepts = List.of(
-                new DeptRespDTO().setId(50101L).setName("尼日尔公司").setParentId(0L).setStatus(enabled),
-                new DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L).setStatus(enabled),
-                new DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L).setStatus(enabled),
-                new DeptRespDTO().setId(50104L).setName("营地部").setParentId(50101L).setStatus(enabled),
-                new DeptRespDTO().setId(50105L).setName("作业部").setParentId(50101L).setStatus(enabled),
-                new DeptRespDTO().setId(50106L).setName("承包商").setParentId(50101L).setStatus(enabled),
-                new DeptRespDTO().setId(50107L).setName("管理层").setParentId(50102L).setStatus(enabled),
-                new DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L).setStatus(enabled),
-                new DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L).setStatus(enabled),
-                new DeptRespDTO().setId(50110L).setName("电站路").setParentId(50102L).setStatus(enabled),
-                new DeptRespDTO().setId(50111L).setName("工程师路").setParentId(50102L).setStatus(enabled));
+                new DeptRespDTO().setId(100L).setName("尼日尔公司").setParentId(0L).setStatus(enabled),
+                new DeptRespDTO().setId(101L).setName("生产部").setParentId(100L).setStatus(enabled),
+                new DeptRespDTO().setId(102L).setName("管道部").setParentId(100L).setStatus(enabled),
+                new DeptRespDTO().setId(118L).setName("营地部").setParentId(100L).setStatus(enabled),
+                new DeptRespDTO().setId(122L).setName("作业部").setParentId(100L).setStatus(enabled),
+                new DeptRespDTO().setId(123L).setName("承包商").setParentId(100L).setStatus(enabled),
+                new DeptRespDTO().setId(103L).setName("管理层").setParentId(101L).setStatus(enabled),
+                new DeptRespDTO().setId(106L).setName("运行路").setParentId(101L).setStatus(enabled),
+                new DeptRespDTO().setId(112L).setName("维护路").setParentId(101L).setStatus(enabled),
+                new DeptRespDTO().setId(120L).setName("电站路").setParentId(101L).setStatus(enabled),
+                new DeptRespDTO().setId(121L).setName("工程师路").setParentId(101L).setStatus(enabled),
+                new DeptRespDTO().setId(124L).setName("生产支持").setParentId(101L).setStatus(enabled),
+                new DeptRespDTO().setId(125L).setName("生产路").setParentId(101L).setStatus(enabled),
+                new DeptRespDTO().setId(126L).setName("厂家技服人员").setParentId(101L).setStatus(enabled),
+                new DeptRespDTO().setId(127L).setName("培训路").setParentId(101L).setStatus(enabled));
         Map<Long, DeptRespDTO> byId = allDepts.stream().collect(Collectors.toMap(DeptRespDTO::getId, d -> d));
         when(deptApi.getDept(anyLong())).thenAnswer(inv -> byId.get(inv.getArgument(0)));
         when(deptApi.getChildDeptList(anyLong())).thenAnswer(inv -> {
@@ -378,8 +419,10 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         var realTopology = new PersonnelDictTopologyServiceImpl();
         ReflectionTestUtils.setField(realTopology, "configApi", configApi);
         ReflectionTestUtils.setField(realTopology, "deptApi", deptApi);
+        ReflectionTestUtils.setField(realTopology, "positionSectionMapper", positionMapper);
+        ReflectionTestUtils.setField(realTopology, "positionSectionRedisDAO", redisDAO);
         when(topologyService.loadSnapshot()).thenAnswer(inv -> realTopology.loadSnapshot());
-        return configApi;
+        return new SeedWiring(configApi, positionMapper, redisDAO);
     }
 
     private DeptRespDTO dept(long id, String name, long parentId) {
@@ -388,13 +431,12 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
 
     @Test
     void importMatchesDepartmentsOnlyInsideThePersonnelSubtree() throws Exception {
-        // The tenant also holds legacy departments outside 50101 that share names with the seeded tree
-        // (a second 生产部 under root 100, like the standard yudao seed rows on the real DB).
+        // Even if another root exists with same-named departments outside root 100, import resolves only inside 100.
         when(deptApi.getDeptListByNames(any())).thenReturn(List.of(
-                dept(101L, "生产部", 100L), dept(50102L, "生产部", 50101L),
-                dept(50103L, "管道部", 50101L), dept(50108L, "运行路", 50102L)));
-        when(deptApi.getChildDeptList(50101L)).thenReturn(List.of(
-                dept(50102L, "生产部", 50101L), dept(50103L, "管道部", 50101L), dept(50108L, "运行路", 50102L)));
+                dept(901L, "生产部", 900L), dept(101L, "生产部", 100L),
+                dept(102L, "管道部", 100L), dept(106L, "运行路", 101L)));
+        when(deptApi.getChildDeptList(100L)).thenReturn(List.of(
+                dept(101L, "生产部", 100L), dept(102L, "管道部", 100L), dept(106L, "运行路", 101L)));
         var production = row("E1"); production.set(0, "生产部"); production.set(1, "运行路");
         var preview = importService.previewImport(file(List.of(production, row("E2"))));
         assertTrue(preview.isValid(), preview.getErrors().toString());
@@ -408,7 +450,7 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         var createFile = file(List.of(supervisor));
         importService.commitImport(createFile, importService.previewImport(createFile).getFileSha256());
         var created = employeeMapper.selectList().getFirst();
-        assertEquals(50108L, created.getDeptId());
+        assertEquals(106L, created.getDeptId());
 
         var update = row("E1"); update.set(0, "生产部"); update.set(1, null); update.set(19, "Supervisor"); update.set(12, "87654321");
         var updateFile = file(List.of(update));
@@ -417,13 +459,13 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         assertEquals(1, preview.getUpdateCount());
         importService.commitImport(updateFile, preview.getFileSha256());
         var after = employeeMapper.selectById(created.getId());
-        assertEquals(50108L, after.getDeptId());
+        assertEquals(106L, after.getDeptId());
         assertEquals("+22787654321", after.getPhoneNo());
     }
 
     @Test
     void topologyConfigAndDeptTreeAreReadOncePerImportRequest() throws Exception {
-        ConfigApi configApi = wireRealSeedTopology();
+        SeedWiring wiring = wireRealSeedTopology();
         var rows = new ArrayList<List<Object>>();
         for (int i = 1; i <= 3; i++) {
             var r = row("E" + i); r.set(15, "Goumeri-CPF"); rows.add(r);
@@ -432,20 +474,23 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         var preview = importService.previewImport(workbook);
         assertTrue(preview.isValid(), preview.getErrors().toString());
         assertEquals(3, preview.getCreateCount());
-        verify(configApi, times(1)).getConfigValueByKey(AREAS_KEY);
-        verify(configApi, times(1)).getConfigValueByKey(POSITIONS_KEY);
-        verify(deptApi, times(1)).getChildDeptList(50101L);
-        verify(deptApi, never()).getChildDeptList(50102L);
+        verify(wiring.configApi(), times(1)).getConfigValueByKey(AREAS_KEY);
+        verify(wiring.positionMapper(), times(1)).selectEnabledList();
+        verify(wiring.redisDAO(), times(1)).putAll(anyList());
+        verify(deptApi, times(1)).getChildDeptList(100L);
+        verify(deptApi, never()).getChildDeptList(101L);
         verify(deptApi, never()).getDept(anyLong());
         verify(deptApi, never()).validateDeptList(any());
 
-        clearInvocations(configApi, deptApi);
+        clearInvocations(wiring.configApi(), wiring.positionMapper(), wiring.redisDAO(), deptApi);
         var commit = importService.commitImport(workbook, preview.getFileSha256());
         assertEquals(3, commit.getCreatedCount());
-        verify(configApi, times(1)).getConfigValueByKey(AREAS_KEY);
-        verify(configApi, times(1)).getConfigValueByKey(POSITIONS_KEY);
-        verify(deptApi, times(1)).getChildDeptList(50101L);
-        verify(deptApi, never()).getChildDeptList(50102L);
+        verify(wiring.configApi(), times(1)).getConfigValueByKey(AREAS_KEY);
+        // Commit hits the persistent Redis Hash Map with ZERO DB queries to personnel_position_section!
+        verify(wiring.redisDAO(), times(1)).getAll();
+        verify(wiring.positionMapper(), never()).selectEnabledList();
+        verify(deptApi, times(1)).getChildDeptList(100L);
+        verify(deptApi, never()).getChildDeptList(101L);
         verify(deptApi, never()).getDept(anyLong());
         verify(deptApi, never()).validateDeptList(any());
     }
@@ -454,14 +499,18 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
     void importRejectsDisabledDepartmentInSnapshot() throws Exception {
         wireRealSeedTopology();
         var disabled = List.of(
-                dept(50102L, "生产部", 50101L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
-                dept(50103L, "管道部", 50101L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.DISABLE.getStatus()),
-                dept(50107L, "管理层", 50102L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
-                dept(50108L, "运行路", 50102L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
-                dept(50109L, "维护路", 50102L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
-                dept(50110L, "电站路", 50102L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
-                dept(50111L, "工程师路", 50102L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()));
-        when(deptApi.getChildDeptList(50101L)).thenReturn(disabled);
+                dept(101L, "生产部", 100L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(102L, "管道部", 100L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.DISABLE.getStatus()),
+                dept(103L, "管理层", 101L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(106L, "运行路", 101L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(112L, "维护路", 101L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(120L, "电站路", 101L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(121L, "工程师路", 101L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(124L, "生产支持", 101L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(125L, "生产路", 101L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(126L, "厂家技服人员", 101L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()),
+                dept(127L, "培训路", 101L).setStatus(cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus()));
+        when(deptApi.getChildDeptList(100L)).thenReturn(disabled);
         var r = row("E1"); r.set(15, "Goumeri-CPF");
         var preview = importService.previewImport(file(List.of(r)));
         assertFalse(preview.isValid());
@@ -483,6 +532,65 @@ class PersonnelImportServiceImplTest extends PersonnelV2TestSupport {
         } finally {
             ReflectionTestUtils.setField(importService, "employeeMapper", employeeMapper);
         }
+    }
+
+    @Test
+    void certificatesColumnSupportsMultiSelectExplicitClearBlankPreserveAndRejectsUnknownOptionalHeader() throws Exception {
+        // 25-column workbook without Section（路）, with 持证情况
+        List<List<String>> certHeaders = new ArrayList<>();
+        for (int i = 0; i < RosterGeneralExcelAdapter.CHINESE_HEADERS.size(); i++) {
+            if ("Section（路）".equals(RosterGeneralExcelAdapter.CHINESE_HEADERS.get(i))) {
+                continue;
+            }
+            certHeaders.add(List.of(RosterGeneralExcelAdapter.CHINESE_HEADERS.get(i),
+                    RosterGeneralExcelAdapter.ENGLISH_HEADERS.get(i)));
+        }
+        List<Object> createRow = new ArrayList<>(Arrays.asList("管道部", "ECERT1", "张三", "Zhang San", "Male",
+                "1974-12-08", "ignored", "O", "Chinese", "PECERT1", null, "12345678", "e@example.com",
+                "Goumeri", "CPF", "CPTDC", "OWN_DIRECT", null, "Engineer", null, "电工证, AGT",
+                "ON_DUTY_DAY", null, null, null));
+        var createOut = new ByteArrayOutputStream();
+        FesodSheet.write(createOut).head(certHeaders).sheet().doWrite(List.of(createRow));
+        var createFile = new MockMultipartFile("file", "cert.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", createOut.toByteArray());
+        var createPreview = importService.previewImport(createFile);
+        assertTrue(createPreview.isValid(), createPreview.getErrors().toString());
+        importService.commitImport(createFile, createPreview.getFileSha256());
+        var saved = employeeMapper.selectList().getFirst();
+        assertEquals("电工证, 气体检测员证 (AGT)", saved.getCertificates());
+
+        // Blank cell on update preserves stored certificates
+        var blankCertRow = new ArrayList<>(createRow);
+        blankCertRow.set(20, null);
+        var blankOut = new ByteArrayOutputStream();
+        FesodSheet.write(blankOut).head(certHeaders).sheet().doWrite(List.of(blankCertRow));
+        var blankFile = new MockMultipartFile("file", "cert-blank.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", blankOut.toByteArray());
+        var blankPreview = importService.previewImport(blankFile);
+        assertTrue(blankPreview.isValid(), blankPreview.getErrors().toString());
+        importService.commitImport(blankFile, blankPreview.getFileSha256());
+        assertEquals("电工证, 气体检测员证 (AGT)", employeeMapper.selectById(saved.getId()).getCertificates());
+
+        // Explicit "无" clears stored certificates to NULL
+        var clearCertRow = new ArrayList<>(createRow);
+        clearCertRow.set(20, "无");
+        var clearOut = new ByteArrayOutputStream();
+        FesodSheet.write(clearOut).head(certHeaders).sheet().doWrite(List.of(clearCertRow));
+        var clearFile = new MockMultipartFile("file", "cert-clear.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", clearOut.toByteArray());
+        var clearPreview = importService.previewImport(clearFile);
+        assertTrue(clearPreview.isValid(), clearPreview.getErrors().toString());
+        importService.commitImport(clearFile, clearPreview.getFileSha256());
+        assertNull(employeeMapper.selectById(saved.getId()).getCertificates());
+
+        // Unknown optional header replacing 持证情况 is rejected instead of silently ignored
+        var unknownHeaders = new ArrayList<>(certHeaders);
+        unknownHeaders.set(20, List.of("证书", "Unknown Cert Header"));
+        var unknownOut = new ByteArrayOutputStream();
+        FesodSheet.write(unknownOut).head(unknownHeaders).sheet().doWrite(List.of(createRow));
+        var unknownFile = new MockMultipartFile("file", "cert-unknown.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", unknownOut.toByteArray());
+        assertServiceException(() -> importService.previewImport(unknownFile), IMPORT_FILE_INVALID);
     }
 
 }

@@ -18,11 +18,21 @@ public class RosterGeneralExcelAdapter {
     public static final java.util.List<String> CHINESE_HEADERS = java.util.List.of(
             "*所属部门", "Section（路）", "*员工工号", "*中文姓名", "*英文姓名", "*性别", "*出生日期", "年龄（自动计算）",
             "血型", "*国籍", "*护照号 / ID信息", "护照有效期", "*联系电话（默认+227）", "*电子邮箱", "*片区",
-            "*工作地点", "*所属公司", "*人员类别", "合同号", "*岗位", "现场经理", "*排班状态", "本次航班到达日期", "休假日期", "备注");
+            "*工作地点", "*所属公司", "*人员类别", "合同号", "*岗位", "现场经理", "持证情况", "*排班状态", "本次航班到达日期", "休假日期", "备注");
     public static final java.util.List<String> ENGLISH_HEADERS = java.util.List.of(
             "*Department", "Section", "*Employee No.", "*Chinese Name", "*English Name", "*Sex", "*Birth Date", "Age (Auto)",
             "Blood Type", "*Nationality", "*Passport No. / ID No.", "Passport End Date", "*Phone No. (Default +227)", "*Email", "*Area",
-            "*Work Location", "*Company", "*Personnel Type", "Contract No.", "*Position", "Site Manager", "*Duty Status",
+            "*Work Location", "*Company", "*Personnel Type", "Contract No.", "*Position", "Site Manager", "Certificates", "*Duty Status",
+            "Arrival Date of This Shift", "Vacation Date", "Remarks");
+    /** 导入模板标准 25 列（含持证情况，无 Section（路）列，导入时由岗位自动映射对应组/路） */
+    public static final java.util.List<String> IMPORT_CHINESE_HEADERS = java.util.List.of(
+            "*所属部门", "*员工工号", "*中文姓名", "*英文姓名", "*性别", "*出生日期", "年龄（自动计算）",
+            "血型", "*国籍", "*护照号 / ID信息", "护照有效期", "*联系电话（默认+227）", "*电子邮箱", "*片区",
+            "*工作地点", "*所属公司", "*人员类别", "合同号", "*岗位", "现场经理", "持证情况", "*排班状态", "本次航班到达日期", "休假日期", "备注");
+    public static final java.util.List<String> IMPORT_ENGLISH_HEADERS = java.util.List.of(
+            "*Department", "*Employee No.", "*Chinese Name", "*English Name", "*Sex", "*Birth Date", "Age (Auto)",
+            "Blood Type", "*Nationality", "*Passport No. / ID No.", "Passport End Date", "*Phone No. (Default +227)", "*Email", "*Area",
+            "*Work Location", "*Company", "*Personnel Type", "Contract No.", "*Position", "Site Manager", "Certificates", "*Duty Status",
             "Arrival Date of This Shift", "Vacation Date", "Remarks");
 
     private static final Pattern SPACE_PATTERN = Pattern.compile("[\\s\\p{Z}]+");
@@ -81,6 +91,7 @@ public class RosterGeneralExcelAdapter {
         employee.setEmail(get(normalized, "Email", "电子邮箱"));
         employee.setRemarks(get(normalized, "Remarks", "备注"));
         employee.setSiteManager(get(normalized, "Site Manager", "现场经理"));
+        employee.setCertificates(get(normalized, "Certificates", "持证情况", "持证"));
         return employee;
     }
 

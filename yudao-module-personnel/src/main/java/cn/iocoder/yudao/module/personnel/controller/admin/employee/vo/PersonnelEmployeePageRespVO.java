@@ -30,6 +30,7 @@ public class PersonnelEmployeePageRespVO {
     private String contractNo;
     private String position;
     private String siteManager;
+    private String certificates;
     private String employmentStatus;
     private String dutyStatus;
     private LocalDate shiftArrivalDate;

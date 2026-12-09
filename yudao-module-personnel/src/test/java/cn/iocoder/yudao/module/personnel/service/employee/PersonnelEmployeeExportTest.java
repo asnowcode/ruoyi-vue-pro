@@ -23,9 +23,11 @@ class PersonnelEmployeeExportTest extends PersonnelV2TestSupport {    @Test
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(response.getContentAsByteArray()))) {
             var sheet = workbook.getSheetAt(0);
             assertEquals(106, sheet.getLastRowNum());
-            assertEquals(25, sheet.getRow(0).getLastCellNum());
+            assertEquals(26, sheet.getRow(0).getLastCellNum());
             assertEquals("*所属部门", sheet.getRow(0).getCell(0).getStringCellValue());
             assertEquals("*Department", sheet.getRow(1).getCell(0).getStringCellValue());
+            assertEquals("持证情况", sheet.getRow(0).getCell(21).getStringCellValue());
+            assertEquals("Certificates", sheet.getRow(1).getCell(21).getStringCellValue());
             assertEquals("PE1", sheet.getRow(2).getCell(10).getStringCellValue());
             assertEquals("1974-12-08", sheet.getRow(2).getCell(6).getStringCellValue());
             assertEquals("+22712345678", sheet.getRow(2).getCell(12).getStringCellValue());
@@ -47,14 +49,18 @@ class PersonnelEmployeeExportTest extends PersonnelV2TestSupport {    @Test
             assertEquals(25, sheet.getRow(0).getLastCellNum());
             assertEquals(25, sheet.getRow(1).getLastCellNum());
             assertEquals("*所属部门", sheet.getRow(0).getCell(0).getStringCellValue());
+            assertEquals("*员工工号", sheet.getRow(0).getCell(1).getStringCellValue());
+            assertEquals("持证情况", sheet.getRow(0).getCell(20).getStringCellValue());
             assertEquals("*Department", sheet.getRow(1).getCell(0).getStringCellValue());
+            assertEquals("*Employee No.", sheet.getRow(1).getCell(1).getStringCellValue());
+            assertEquals("Certificates", sheet.getRow(1).getCell(20).getStringCellValue());
         }
     }
     @Test
     void exportRejectsMoreThanTenThousandRowsBeforeWritingResponse() {
         jdbc.update("INSERT INTO personnel_employee (id, dept_id, employee_no, english_name, sex, birth_date, nationality, passport_no, "
                 + "phone_no, email, area, work_location, company, personnel_type, position, duty_status, tenant_id) "
-                + "SELECT X, 50103, CONCAT('E', X), 'Test', 1, DATE '1990-01-01', 'Nigerien', CONCAT('P', X), "
+                + "SELECT X, 102, CONCAT('E', X), 'Test', 1, DATE '1990-01-01', 'Nigerien', CONCAT('P', X), "
                 + "'+22712345678', 'test@example.com', 'Goumeri', 'CPF', 'CPTDC', 'OWN_DIRECT', 'Engineer', 'ON_DUTY_DAY', 1 "
                 + "FROM SYSTEM_RANGE(1, 10001)");
         var response = new MockHttpServletResponse();
@@ -74,7 +80,7 @@ class PersonnelEmployeeExportTest extends PersonnelV2TestSupport {    @Test
             var row = workbook.getSheetAt(0).getRow(2);
             assertEquals("男", row.getCell(5).getStringCellValue());
             assertEquals("自有/直编", row.getCell(17).getStringCellValue());
-            assertEquals("在岗（白班）", row.getCell(21).getStringCellValue());
+            assertEquals("在岗（白班）", row.getCell(22).getStringCellValue());
         }
         var file = new MockMultipartFile("file", "roster.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", response.getContentAsByteArray());

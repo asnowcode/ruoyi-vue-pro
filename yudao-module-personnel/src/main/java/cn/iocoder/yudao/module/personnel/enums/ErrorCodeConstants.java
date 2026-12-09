@@ -32,7 +32,7 @@ public interface ErrorCodeConstants {
     ErrorCode IMPORT_CONFLICT_UNRESOLVED = new ErrorCode(1_055_115_005, "导入存在未解决的冲突，请重新预检");
     ErrorCode IMPORT_FILE_INVALID = new ErrorCode(1_055_115_006, "导入文件无效，请检查文件和模板类型");
     ErrorCode IMPORT_OUT_OF_WRITE_SCOPE = new ErrorCode(1_055_115_010, "导入数据超出可写范围");
-    ErrorCode IMPORT_EMPLOYEE_DEMOBILIZED = new ErrorCode(1_055_115_011, "导入员工已撤场，请先返场");
+    ErrorCode IMPORT_EMPLOYEE_DEMOBILIZED = new ErrorCode(1_055_115_011, "导入员工已离岗，请先返岗");
     ErrorCode IMPORT_SHA256_MISMATCH = new ErrorCode(1_055_115_012, "导入文件与预检文件不一致");
     ErrorCode IMPORT_AREA_CHANGE_FORBIDDEN = new ErrorCode(1_055_115_013, "导入不能修改存量员工片区");
 

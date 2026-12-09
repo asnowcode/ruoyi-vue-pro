@@ -70,7 +70,7 @@ class PersonnelTransferServiceImplTest extends PersonnelV2TestSupport {
         assertServiceException(() -> transfers.createBatchTransfer(create(first.getId())), TRANSFER_ACTIVE_DUPLICATE);
         when(adminUserApi.getActiveUserIdsByRoleCode("personnel_area_chief_goumeri")).thenReturn(Set.of(8L, 7L));
         when(adminUserApi.getActiveUserIdsByRoleCode("personnel_area_chief_koulele")).thenReturn(Set.of(8L, 9L));
-        scope(false, Set.of(50103L), Set.of("PLANT_2"), false);
+        scope(false, Set.of(102L), Set.of("PLANT_2"), false);
         transfers.acceptTransfer(accept(rows.get(1).getId(), rows.get(0).getId()));
         var saved = employeeMapper.selectById(first.getId());
         assertEquals("Koulele", saved.getArea()); assertEquals("PLANT_2", saved.getPlant());
@@ -113,15 +113,15 @@ class PersonnelTransferServiceImplTest extends PersonnelV2TestSupport {
     @Test
     void maintainerTabsExcludeTransfersOutsideTheirEmployeeReadScope() {
         // R1 finding F：source/target 命中厂区还不够，涉及的员工必须在生产部子树且非纯承包商
-        var inScope = insert("E1"); inScope.setDeptId(50108L); employeeMapper.updateById(inScope);
-        var pureContractor = insert("E2"); pureContractor.setDeptId(50108L);
+        var inScope = insert("E1"); inScope.setDeptId(106L); employeeMapper.updateById(inScope);
+        var pureContractor = insert("E2"); pureContractor.setDeptId(106L);
         pureContractor.setPersonnelType("PURE_CONTRACTOR"); employeeMapper.updateById(pureContractor);
-        var outside = insert("E3"); // 管道部（50103），生产子树之外
+        var outside = insert("E3"); // 管道部（102），生产子树之外
         var rowInScope = pendingFor(inScope, "Goumeri", "PLANT_1");
         var rowContractor = pendingFor(pureContractor, "Goumeri", "PLANT_1");
         var rowOutside = pendingFor(outside, "Goumeri", "PLANT_1");
-        var read = new PersonnelScope.Scope(Set.of(50108L), Set.of(), Set.of(), true);
-        var write = new PersonnelScope.Scope(Set.of(50108L), Set.of("PLANT_1"), Set.of(), true);
+        var read = new PersonnelScope.Scope(Set.of(106L), Set.of(), Set.of(), true);
+        var write = new PersonnelScope.Scope(Set.of(106L), Set.of("PLANT_1"), Set.of(), true);
         when(scopeResolver.resolve()).thenReturn(new PersonnelScope(List.of(read), List.of(write), true, false, false));
         assertEquals(1, transfers.getTransferPage(page("INCOMING")).getTotal());
         assertEquals(Set.of(rowInScope.getId()), transfers.getTransferPage(page("INCOMING")).getList().stream()
@@ -131,13 +131,13 @@ class PersonnelTransferServiceImplTest extends PersonnelV2TestSupport {
     @Test
     void readOnlyTimelineVisibilitySurvivesHoldingAMaintainerRole() {
         // R1 finding F：双角色用户的只读时间线可见性不得被 `else if` 丢弃
-        var employee = insert("E1"); // 管道部（50103），人在 Niamey（source 侧无厂区）
+        var employee = insert("E1"); // 管道部（102），人在 Niamey（source 侧无厂区）
         employee.setArea("Niamey"); employee.setPlant(null); employeeMapper.updateById(employee);
         var row = pendingFor(employee, "Koulele", "PLANT_2"); // source/target 都不含 PLANT_1，发起人也不是我
         row.setStatus("ACCEPTED"); transferMapper.updateById(row);
-        var maintainerRead = new PersonnelScope.Scope(Set.of(50102L), Set.of(), Set.of(), true);
-        var maintainerWrite = new PersonnelScope.Scope(Set.of(50102L), Set.of("PLANT_1"), Set.of(), true);
-        var leaderRead = new PersonnelScope.Scope(Set.of(50103L), Set.of(), Set.of(), true, true);
+        var maintainerRead = new PersonnelScope.Scope(Set.of(101L), Set.of(), Set.of(), true);
+        var maintainerWrite = new PersonnelScope.Scope(Set.of(101L), Set.of("PLANT_1"), Set.of(), true);
+        var leaderRead = new PersonnelScope.Scope(Set.of(102L), Set.of(), Set.of(), true, true);
         when(scopeResolver.resolve()).thenReturn(new PersonnelScope(
                 List.of(maintainerRead, leaderRead), List.of(maintainerWrite), true, false, false));
         assertEquals(1, transfers.getTransferPage(page("TIMELINE")).getTotal());
@@ -162,9 +162,9 @@ class PersonnelTransferServiceImplTest extends PersonnelV2TestSupport {
     @Test
     void sourceTargetInitiatorAdminAndSupervisorPermissionsAreEnforced() {
         var employee = insert("E1");
-        scope(false, Set.of(50103L), Set.of("PLANT_2"), false);
+        scope(false, Set.of(102L), Set.of("PLANT_2"), false);
         assertServiceException(() -> transfers.createBatchTransfer(create(employee.getId())), TRANSFER_ACCESS_DENIED);
-        scope(false, Set.of(50103L), Set.of("PLANT_1"), false);
+        scope(false, Set.of(102L), Set.of("PLANT_1"), false);
         transfers.createBatchTransfer(create(employee.getId())); var row = transferMapper.selectList().getFirst();
         assertServiceException(() -> transfers.acceptTransfer(accept(row.getId())), TRANSFER_ACCESS_DENIED);
         assertServiceException(() -> transfers.rejectTransfer(reject(row.getId())), TRANSFER_ACCESS_DENIED);
@@ -182,7 +182,7 @@ class PersonnelTransferServiceImplTest extends PersonnelV2TestSupport {
     @Test
     void niameyReceiverCanAcceptAnEmployeeOutsideTheirReadScopeAndClearsPlant() {
         var employee = insert("E1"); var row = pending(employee);
-        var niamey = new PersonnelScope.Scope(Set.of(50103L), Set.of(), Set.of("Niamey"), true);
+        var niamey = new PersonnelScope.Scope(Set.of(102L), Set.of(), Set.of("Niamey"), true);
         when(scopeResolver.resolve()).thenReturn(new PersonnelScope(List.of(niamey), List.of(niamey), true, false, false));
         assertNull(employeeMapper.selectById(employee.getId()));
         transfers.acceptTransfer(accept(row.getId()));
@@ -234,7 +234,7 @@ class PersonnelTransferServiceImplTest extends PersonnelV2TestSupport {
     void rolePagesFilterIncomingOutgoingTimelineAndTenant() {
         var employee = insert("E1"); transfers.createBatchTransfer(create(employee.getId()));
         var row = transferMapper.selectList().getFirst();
-        scope(false, Set.of(50103L), Set.of("PLANT_2"), false);
+        scope(false, Set.of(102L), Set.of("PLANT_2"), false);
         assertEquals(1, transfers.getTransferPage(page("INCOMING")).getTotal());
         row.setInitiatorUserId(8L); transferMapper.updateById(row);
         assertEquals(0, transfers.getTransferPage(page("OUTGOING")).getTotal());
@@ -323,5 +323,27 @@ class PersonnelTransferServiceImplTest extends PersonnelV2TestSupport {
         assertServiceException(() -> transfers.acceptTransfer(accept(row.getId())), EMPLOYEE_NOT_EXISTS);
         assertEquals("PENDING", transferMapper.selectById(row.getId()).getStatus());
         verifyNoInteractions(notifyApi);
+    }
+
+    @Test
+    void hrRoleSeesHandledTimelineWithoutLeakingIncomingPendingQueue() {
+        var pendingEmp = insert("HR1");
+        pendingFor(pendingEmp, "Koulele", "PLANT_2");
+        var acceptedEmp = insert("HR2");
+        var accepted = pendingFor(acceptedEmp, "Niamey", null);
+        accepted.setStatus("ACCEPTED");
+        transferMapper.updateById(accepted);
+
+        var hrRead = new PersonnelScope.Scope(Set.of(), Set.of(), Set.of(), false, true);
+        var hrWrite = new PersonnelScope.Scope(Set.of(), Set.of(), Set.of(), false);
+        when(scopeResolver.resolve()).thenReturn(new PersonnelScope(
+                List.of(hrRead), List.of(hrWrite), List.of(), true, false, false, true, false));
+
+        assertEquals(0, transfers.getTransferPage(page("INCOMING")).getTotal());
+        assertEquals(0, transfers.getTransferPage(page("OUTGOING")).getTotal());
+        var timeline = transfers.getTransferPage(page("TIMELINE"));
+        assertEquals(1, timeline.getTotal());
+        assertEquals(accepted.getId(), timeline.getList().getFirst().getId());
+        assertEquals(0, service.getSummary(null, null, null).getPendingTransferCount());
     }
 }

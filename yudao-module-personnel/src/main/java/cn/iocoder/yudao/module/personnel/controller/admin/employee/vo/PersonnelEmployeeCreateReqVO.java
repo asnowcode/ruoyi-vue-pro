@@ -46,6 +46,8 @@ public class PersonnelEmployeeCreateReqVO {
     private String position;
     @Size(max = 64)
     private String siteManager;
+    @Size(max = 500)
+    private String certificates;
     @NotBlank @Pattern(regexp = "ON_DUTY_DAY|ON_DUTY_NIGHT|ON_LEAVE|ON_HOLD")
     private String dutyStatus;
 

@@ -31,9 +31,9 @@ class PersonnelDailyArchiveJobTest extends PersonnelV2TestSupport {
     void archivesAllActiveWithoutLoginOrReadScopeAndSameDayRerunIsImmutable() {
         var first = insert("E1"); insert("E2"); var third = insert("E3");
         service.demobilizeEmployee(third.getId());
-        first.setDeptId(50108L); first.setDutyStatus("ON_LEAVE"); employeeMapper.updateById(first);
-        when(deptApi.getDept(50108L)).thenReturn(new DeptRespDTO().setId(50108L).setName("运行路"));
-        when(deptApi.getParentDeptList(50108L)).thenReturn(List.of(new DeptRespDTO().setId(50102L).setName("生产部")));
+        first.setDeptId(106L); first.setDutyStatus("ON_LEAVE"); employeeMapper.updateById(first);
+        when(deptApi.getDept(106L)).thenReturn(new DeptRespDTO().setId(106L).setName("运行路"));
+        when(deptApi.getParentDeptList(106L)).thenReturn(List.of(new DeptRespDTO().setId(101L).setName("生产部")));
         org.springframework.security.core.context.SecurityContextHolder.clearContext();
         when(scopeResolver.resolve()).thenReturn(PersonnelScope.NONE);
         assertTrue(employeeMapper.selectList().isEmpty());
@@ -111,10 +111,10 @@ class PersonnelDailyArchiveJobTest extends PersonnelV2TestSupport {
     void archivesGracefullyWhenDepartmentLookupReturnsNull() {
         var nonSection = insert("E1");
         var section = insert("E2");
-        section.setDeptId(50108L); employeeMapper.updateById(section);
+        section.setDeptId(106L); employeeMapper.updateById(section);
         when(deptApi.getDept(nonSection.getDeptId())).thenReturn(null);
-        when(deptApi.getDept(50108L)).thenReturn(null);
-        when(deptApi.getParentDeptList(50108L)).thenReturn(List.of(new DeptRespDTO().setId(50102L).setName("生产部")));
+        when(deptApi.getDept(106L)).thenReturn(null);
+        when(deptApi.getParentDeptList(106L)).thenReturn(List.of(new DeptRespDTO().setId(101L).setName("生产部")));
         when(clock.now()).thenReturn(TODAY.atTime(21, 0));
         assertEquals("ARCHIVED:2", job.execute(null));
         var rows = archiveMapper.selectList();

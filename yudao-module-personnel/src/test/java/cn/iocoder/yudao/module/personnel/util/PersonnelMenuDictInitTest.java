@@ -42,5 +42,6 @@ class PersonnelMenuDictInitTest {
         var matcher = java.util.regex.Pattern.compile("\\((500\\d{2}),").matcher(sql);
         assertFalse(matcher.find(), "Personnel seed must never touch task-workbench 50001..50099 IDs");
         assertTrue(sql.contains("BETWEEN 50101 AND 50199"));
+        assertTrue(sql.contains("BETWEEN 50101 AND 50111"));
     }
 }

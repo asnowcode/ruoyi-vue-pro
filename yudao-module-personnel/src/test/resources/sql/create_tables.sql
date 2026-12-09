@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS personnel_employee (
     contract_no varchar(64) NULL,
     position varchar(128) NOT NULL,
     site_manager varchar(64) NULL,
+    certificates varchar(500) NULL,
     employment_status varchar(32) NOT NULL DEFAULT 'ACTIVE' CHECK (employment_status IN ('ACTIVE', 'DEMOBILIZED')),
     duty_status varchar(32) NOT NULL CHECK (duty_status IN ('ON_DUTY_DAY', 'ON_DUTY_NIGHT', 'ON_LEAVE', 'ON_HOLD')),
     shift_arrival_date date NULL,
@@ -129,4 +130,38 @@ CREATE TABLE IF NOT EXISTS personnel_employee_cn_profile (
     CONSTRAINT chk_pecp_hr_unit_blank       CHECK (hr_affiliated_unit IS NULL OR TRIM(hr_affiliated_unit) <> ''),
     CONSTRAINT chk_pecp_rotation_blank      CHECK (rotation_cycle IS NULL OR TRIM(rotation_cycle) <> ''),
     CONSTRAINT chk_pecp_in_country_camp     CHECK (NOT is_in_project_country OR (reported_camp_name IS NOT NULL AND TRIM(reported_camp_name) <> ''))
+);
+
+CREATE TABLE IF NOT EXISTS personnel_position_section (
+    id bigint NOT NULL PRIMARY KEY,
+    dept_id bigint NOT NULL,
+    position_name varchar(128) NOT NULL,
+    section_code varchar(32) NOT NULL,
+    section_name varchar(64) NOT NULL,
+    section_dept_id bigint NOT NULL,
+    sort integer NOT NULL DEFAULT 0,
+    status smallint NOT NULL DEFAULT 0,
+    remark varchar(500) NULL,
+    creator varchar(64) DEFAULT '',
+    create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updater varchar(64) DEFAULT '',
+    update_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted smallint NOT NULL DEFAULT 0,
+    tenant_id bigint NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS personnel_certificate_type (
+    id bigint NOT NULL PRIMARY KEY,
+    code varchar(64) NOT NULL,
+    name varchar(128) NOT NULL,
+    english_name varchar(128) NULL,
+    sort integer NOT NULL DEFAULT 0,
+    status smallint NOT NULL DEFAULT 0,
+    remark varchar(500) NULL,
+    creator varchar(64) DEFAULT '',
+    create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updater varchar(64) DEFAULT '',
+    update_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted smallint NOT NULL DEFAULT 0,
+    tenant_id bigint NOT NULL DEFAULT 0
 );

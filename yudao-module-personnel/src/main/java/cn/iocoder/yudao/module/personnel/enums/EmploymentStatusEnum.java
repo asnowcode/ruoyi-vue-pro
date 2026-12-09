@@ -11,7 +11,7 @@ import java.util.Arrays;
 public enum EmploymentStatusEnum implements ArrayValuable<String> {
 
     ACTIVE("ACTIVE", "在职"),
-    DEMOBILIZED("DEMOBILIZED", "已撤场");
+    DEMOBILIZED("DEMOBILIZED", "已离岗");
 
     public static final String[] ARRAYS = Arrays.stream(values())
             .map(EmploymentStatusEnum::getStatus).toArray(String[]::new);

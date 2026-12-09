@@ -51,12 +51,12 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
     void bothStoredAndTargetScopesAreRequired() {
         var old = insert("E1");
         var req = BeanUtils.toBean(old, PersonnelEmployeeUpdateReqVO.class);
-        scope(false, Set.of(50103L), Set.of("PLANT_2"), false);
+        scope(false, Set.of(102L), Set.of("PLANT_2"), false);
         assertServiceException(() -> service.updateEmployee(req), EMPLOYEE_WRITE_OUT_OF_SCOPE);
-        scope(false, Set.of(50103L), Set.of("PLANT_1"), false);
-        req.setDeptId(50104L);
+        scope(false, Set.of(102L), Set.of("PLANT_1"), false);
+        req.setDeptId(118L);
         assertServiceException(() -> service.updateEmployee(req), EMPLOYEE_WRITE_OUT_OF_SCOPE);
-        assertEquals(50103L, employeeMapper.selectById(old.getId()).getDeptId());
+        assertEquals(102L, employeeMapper.selectById(old.getId()).getDeptId());
     }
 
     @Test
@@ -68,6 +68,19 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
         assertEquals(0, service.getEmployeePage(req).getTotal());
         req.setIncludeDemobilized(true);
         assertEquals(1, service.getEmployeePage(req).getTotal());
+        // Plant maintainer cannot view, update, or delete demobilized rows even when passing includeDemobilized=true
+        scope(false, Set.of(102L), Set.of("PLANT_1"), false);
+        assertEquals(0, service.getEmployeePage(req).getTotal());
+        assertServiceException(() -> service.getEmployee(old.getId()), EMPLOYEE_NOT_EXISTS);
+        var demobUpdate = BeanUtils.toBean(old, PersonnelEmployeeUpdateReqVO.class);
+        demobUpdate.setPhoneNo("87654321");
+        assertServiceException(() -> service.updateEmployee(demobUpdate), EMPLOYEE_NOT_EXISTS);
+        assertServiceException(() -> service.deleteEmployee(old.getId()), EMPLOYEE_NOT_EXISTS);
+        // HR role can view demobilized rows when includeDemobilized=true
+        var all = new PersonnelScope.Scope(Set.of(), Set.of(), Set.of(), false);
+        when(scopeResolver.resolve()).thenReturn(new PersonnelScope(List.of(all), List.of(all), true, false, false, true, false));
+        assertEquals(1, service.getEmployeePage(req).getTotal());
+        assertEquals("E1", service.getEmployee(old.getId()).getEmployeeNo());
         service.reactivateEmployee(old.getId());
         assertEquals("ACTIVE", employeeMapper.selectById(old.getId()).getEmploymentStatus());
     }
@@ -82,12 +95,25 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
     }
 
     @Test
-    void deleteRequiresAdministratorAndHidesDeletedRowsFromSummary() {
+    void deleteEnforcesScopeAndRoleAndHidesDeletedRowsFromSummary() {
         var old = insert("E1");
-        scope(false, Set.of(50103L), Set.of("PLANT_1"), false);
+        // HR role has canDemobilize=true, canDelete=false
+        var all = new PersonnelScope.Scope(Set.of(), Set.of(), Set.of(), false);
+        when(scopeResolver.resolve()).thenReturn(new PersonnelScope(List.of(all), List.of(all), true, false, false, true, false));
         assertServiceException(() -> service.deleteEmployee(old.getId()), EMPLOYEE_WRITE_ACCESS_DENIED);
-        scope(true, Set.of(), Set.of(), false);
+        // Maintainer outside target department or plant is blocked on delete and always blocked on demobilize
+        scope(false, Set.of(106L), Set.of("PLANT_1"), false);
+        assertServiceException(() -> service.deleteEmployee(old.getId()), EMPLOYEE_WRITE_OUT_OF_SCOPE);
+        scope(false, Set.of(102L), Set.of("PLANT_2"), false);
+        assertServiceException(() -> service.deleteEmployee(old.getId()), EMPLOYEE_WRITE_OUT_OF_SCOPE);
+        assertServiceException(() -> service.demobilizeEmployee(old.getId()), EMPLOYEE_WRITE_ACCESS_DENIED);
+        assertServiceException(() -> service.reactivateEmployee(old.getId()), EMPLOYEE_WRITE_ACCESS_DENIED);
+        // Maintainer inside target plant/dept can delete but still cannot demobilize/reactivate
+        scope(false, Set.of(102L), Set.of("PLANT_1"), false);
+        assertServiceException(() -> service.demobilizeEmployee(old.getId()), EMPLOYEE_WRITE_ACCESS_DENIED);
+        assertServiceException(() -> service.reactivateEmployee(old.getId()), EMPLOYEE_WRITE_ACCESS_DENIED);
         service.deleteEmployee(old.getId());
+        scope(true, Set.of(), Set.of(), false);
         assertServiceException(() -> service.getEmployee(old.getId()), EMPLOYEE_NOT_EXISTS);
         assertEquals(0, service.getSummary(null, null, null).getTotalActiveCount());
     }
@@ -98,11 +124,15 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
         var second = insert("E2"); second.setArea("Niamey"); second.setDutyStatus("ON_LEAVE");
         employeeMapper.updateById(second);
         var third = insert("E3"); third.setDutyStatus("ON_DUTY_NIGHT"); employeeMapper.updateById(third);
-        var fourth = insert("E4"); fourth.setDutyStatus("ON_HOLD"); employeeMapper.updateById(fourth);
+        var fourth = insert("E4"); fourth.setDutyStatus("ON_HOLD"); fourth.setNationality("Indian"); employeeMapper.updateById(fourth);
         var summary = service.getSummary(null, null, null);
         assertEquals(4, summary.getTotalActiveCount()); assertEquals(2, summary.getOnDutyCount());
+        assertEquals(2, summary.getOnDutyChineseCount()); assertEquals(1, summary.getOnLeaveCount());
+        assertEquals(1, summary.getOnHoldCount());
         assertEquals(1, summary.getPendingTransferCount()); assertEquals(1, summary.getOverdueTransferCount());
         assertEquals(2, summary.getAreas().size());
+        assertEquals(2, summary.getSections().size());
+        assertEquals("PLANT_1", summary.getPlants().getFirst().getPlant());
         assertEquals(3, service.getSummary(null, null, "Goumeri").getTotalActiveCount());
         assertEquals(0, service.getSummary(999L, null, null).getTotalActiveCount());
     }
@@ -160,11 +190,11 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
     void summaryCountsFollowTransferVisibilityNotTheRosterFilter() {
         // R1 finding G：转入方的 PENDING 动迁必须计入目标片区/厂区过滤，且只读角色拿不到计数
         var employee = insert("E1");
-        employee.setDeptId(50108L); employeeMapper.updateById(employee);
+        employee.setDeptId(106L); employeeMapper.updateById(employee);
         var row = pending(employee); // targetArea=Niamey, createTime=now-49h, initiator=7L
         // Niamey 维护人：员工仍在 Goumeri，但转入 Niamey 的单据要计入其待确认/滞留计数
-        var niameyRead = new PersonnelScope.Scope(Set.of(50108L), Set.of(), Set.of("Niamey"), true);
-        var niameyWrite = new PersonnelScope.Scope(Set.of(50108L), Set.of(), Set.of("Niamey"), true);
+        var niameyRead = new PersonnelScope.Scope(Set.of(106L), Set.of(), Set.of("Niamey"), true);
+        var niameyWrite = new PersonnelScope.Scope(Set.of(106L), Set.of(), Set.of("Niamey"), true);
         when(scopeResolver.resolve()).thenReturn(new PersonnelScope(List.of(niameyRead), List.of(niameyWrite), true, false, false));
         assertEquals(1, service.getSummary(null, null, null).getPendingTransferCount());
         assertEquals(1, service.getSummary(null, null, null).getOverdueTransferCount());
@@ -204,17 +234,18 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
         assertEquals(1, empty.getPendingTransferCount());
         assertEquals(1, empty.getOverdueTransferCount());
         var spaces = service.getSummary(null, "   ", "   ");
+        assertEquals(1, spaces.getTotalActiveCount());
         assertEquals(1, spaces.getPendingTransferCount());
         assertEquals(1, spaces.getOverdueTransferCount());
     }
 
     @Test
     void departmentFilterExpandsChildrenAndResponseUsesParentDepartmentAndSection() {
-        var old = insert("E1"); old.setDeptId(50108L); employeeMapper.updateById(old);
-        when(deptApi.getChildDeptList(50102L)).thenReturn(List.of(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50108L)));
-        when(deptApi.getDept(50108L)).thenReturn(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50108L).setName("运行路"));
-        when(deptApi.getParentDeptList(50108L)).thenReturn(List.of(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(50102L).setName("生产部")));
-        var req = new PersonnelEmployeePageReqVO(); req.setDeptId(50102L);
+        var old = insert("E1"); old.setDeptId(106L); employeeMapper.updateById(old);
+        when(deptApi.getChildDeptList(101L)).thenReturn(List.of(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(106L)));
+        when(deptApi.getDept(106L)).thenReturn(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(106L).setName("运行路"));
+        when(deptApi.getParentDeptList(106L)).thenReturn(List.of(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(101L).setName("生产部")));
+        var req = new PersonnelEmployeePageReqVO(); req.setDeptId(101L);
         var row = service.getEmployeePage(req).getList().getFirst();
         assertEquals("生产部", row.getDepartmentName()); assertEquals("运行路", row.getSectionName());
         assertEquals(old.getPassportNo(), row.getPassportNo());
@@ -222,14 +253,14 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
 
     @Test
     void formUpdateWithoutSectionKeepsTheStoredSection() {
-        var req = request("E1"); req.setDeptId(50108L); req.setPosition("Supervisor");
+        var req = request("E1"); req.setDeptId(106L); req.setPosition("Supervisor");
         Long id = service.createEmployee(req);
-        assertEquals(50108L, employeeMapper.selectById(id).getDeptId());
+        assertEquals(106L, employeeMapper.selectById(id).getDeptId());
 
         var update = BeanUtils.toBean(employeeMapper.selectById(id), PersonnelEmployeeUpdateReqVO.class);
-        update.setDeptId(50102L); // the form submitted 生产部 without picking a Section
+        update.setDeptId(101L); // the form submitted 生产部 without picking a Section
         service.updateEmployee(update);
-        assertEquals(50108L, employeeMapper.selectById(id).getDeptId());
+        assertEquals(106L, employeeMapper.selectById(id).getDeptId());
     }
 
     @Test
@@ -263,9 +294,9 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
     }
     @Test
     void createRejectsCompanyRootAndDepartmentsOutsideThePersonnelTree() {
-        when(deptApi.getDept(50101L)).thenReturn(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO()
-                .setId(50101L).setName("尼日尔公司").setParentId(0L));
-        var req = request("E1"); req.setDeptId(50101L);
+        when(deptApi.getDept(100L)).thenReturn(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO()
+                .setId(100L).setName("尼日尔公司").setParentId(0L));
+        var req = request("E1"); req.setDeptId(100L);
         assertEquals(400, assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> service.createEmployee(req)).getCode());
         assertTrue(employeeMapper.selectList().isEmpty());
     }
@@ -338,6 +369,51 @@ class PersonnelEmployeeServiceImplTest extends PersonnelV2TestSupport {
         assertEquals("ACTIVE", afterReactivate.getEmploymentStatus());
         assertEquals("78", afterReactivate.getUpdater());
         assertTrue(afterReactivate.getUpdateTime().isAfter(secondOldTime));
+    }
+
+    @Test
+    void certificateFilterSupportsCodesAliasesAndExactTokenBoundaries() {
+        when(topologyService.getCertificates()).thenReturn(List.of(
+                new cn.iocoder.yudao.module.personnel.service.topology.PersonnelDictTopologyService.CertificateTopology(
+                        "ELECTRICIAN", "电工证", "Electrician Certificate", 1),
+                new cn.iocoder.yudao.module.personnel.service.topology.PersonnelDictTopologyService.CertificateTopology(
+                        "H2S", "硫化氢防护证 (H2S)", "H2S Safety Certificate", 4),
+                new cn.iocoder.yudao.module.personnel.service.topology.PersonnelDictTopologyService.CertificateTopology(
+                        "NONE", "无", "None", 12)));
+        var e1 = insert("EC1");
+        e1.setCertificates("电工证, 硫化氢防护证 (H2S)");
+        employeeMapper.updateById(e1);
+        insert("EC2");
+
+        var req = new PersonnelEmployeePageReqVO();
+        req.setCertificate("ELECTRICIAN");
+        assertEquals(1, service.getEmployeePage(req).getTotal());
+        req.setCertificate("H2S");
+        assertEquals(1, service.getEmployeePage(req).getTotal());
+        req.setCertificate("硫化氢防护证（H₂S）");
+        assertEquals(1, service.getEmployeePage(req).getTotal());
+        req.setCertificate("工证");
+        assertEquals(0, service.getEmployeePage(req).getTotal());
+        req.setCertificate("NONE");
+        assertEquals(1, service.getEmployeePage(req).getTotal());
+    }
+
+    @Test
+    void dualRoleHrAndPlantMaintainerDeleteIsRestrictedToDeleteScope() {
+        var plant1Emp = insert("DP1");
+        var plant2Req = request("DP2");
+        plant2Req.setArea("Koulele");
+        plant2Req.setWorkLocation("CPF");
+        var plant2Emp = employeeMapper.selectById(service.createEmployee(plant2Req));
+
+        var all = new PersonnelScope.Scope(Set.of(), Set.of(), Set.of(), false, true);
+        var plant1 = new PersonnelScope.Scope(Set.of(102L), Set.of("PLANT_1"), Set.of(), true);
+        when(scopeResolver.resolve()).thenReturn(new PersonnelScope(
+                List.of(all), List.of(all), List.of(plant1), true, false, false, true, true));
+
+        assertServiceException(() -> service.deleteEmployee(plant2Emp.getId()), EMPLOYEE_WRITE_OUT_OF_SCOPE);
+        service.deleteEmployee(plant1Emp.getId());
+        assertNull(employeeMapper.selectById(plant1Emp.getId()));
     }
 
 }

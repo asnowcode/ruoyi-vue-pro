@@ -14,7 +14,7 @@ public final class PersonnelEmployeeExportUtils {
     private PersonnelEmployeeExportUtils() { }
 
     public static void writeRoster(HttpServletResponse response, List<PersonnelEmployeePageRespVO> employees) throws IOException {
-        var headers = IntStream.range(0, 25).mapToObj(i -> List.of(
+        var headers = IntStream.range(0, RosterGeneralExcelAdapter.CHINESE_HEADERS.size()).mapToObj(i -> List.of(
                 RosterGeneralExcelAdapter.CHINESE_HEADERS.get(i), RosterGeneralExcelAdapter.ENGLISH_HEADERS.get(i))).toList();
         List<List<Object>> rows = new ArrayList<>();
         for (var employee : employees) {
@@ -23,14 +23,17 @@ public final class PersonnelEmployeeExportUtils {
                     employee.getAge(), employee.getBloodType(), employee.getNationality(), employee.getPassportNo(),
                     text(employee.getPassportEndDate()), employee.getPhoneNo(), employee.getEmail(), employee.getArea(),
                     employee.getWorkLocation(), employee.getCompany(), typeLabel(employee.getPersonnelType()), employee.getContractNo(),
-                    employee.getPosition(), employee.getSiteManager(), dutyLabel(employee.getDutyStatus()), text(employee.getShiftArrivalDate()),
+                    employee.getPosition(), employee.getSiteManager(), employee.getCertificates(), dutyLabel(employee.getDutyStatus()), text(employee.getShiftArrivalDate()),
                     text(employee.getVacationDate()), employee.getRemarks()));
         }
         ExcelUtils.write(response, "人员花名册.xlsx", "人员花名册", headers, rows);
     }
 
     public static void writeTemplate(HttpServletResponse response) throws IOException {
-        writeRoster(response, List.of());
+        var headers = IntStream.range(0, RosterGeneralExcelAdapter.IMPORT_CHINESE_HEADERS.size()).mapToObj(i -> List.of(
+                RosterGeneralExcelAdapter.IMPORT_CHINESE_HEADERS.get(i),
+                RosterGeneralExcelAdapter.IMPORT_ENGLISH_HEADERS.get(i))).toList();
+        ExcelUtils.write(response, "人员花名册-导入模板.xlsx", "人员花名册", headers, List.of());
     }
 
     // 导出使用模板标签（与 dict 种子一致），而非内部代码；导入侧均接受这些标签。

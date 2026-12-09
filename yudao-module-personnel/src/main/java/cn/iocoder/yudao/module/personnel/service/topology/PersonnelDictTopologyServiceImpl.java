@@ -1,14 +1,27 @@
 package cn.iocoder.yudao.module.personnel.service.topology;
 
+import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.topology.PersonnelCertificateTypeDO;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.topology.PersonnelPositionSectionDO;
+import cn.iocoder.yudao.module.personnel.dal.mysql.topology.PersonnelCertificateTypeMapper;
+import cn.iocoder.yudao.module.personnel.dal.mysql.topology.PersonnelPositionSectionMapper;
+import cn.iocoder.yudao.module.personnel.dal.redis.PersonnelCertificateTypeRedisDAO;
+import cn.iocoder.yudao.module.personnel.dal.redis.PersonnelPositionSectionRedisDAO;
 import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -19,16 +32,38 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.module.personnel.enums.ErrorCodeConstants.*;
 
 @Service
+@Slf4j
 public class PersonnelDictTopologyServiceImpl implements PersonnelDictTopologyService {
 
     public static final String AREAS_KEY = "personnel.topology.area-locations-json";
     public static final String VACATION_KEY = "personnel.vacation.rules-json";
-    public static final String POSITIONS_KEY = "personnel.topology.position-sections-json";
+    public static final String POSITIONS_SOURCE = "personnel_position_section";
+    public static final String CERTIFICATES_SOURCE = "personnel_certificate_type";
 
     @Resource
     private ConfigApi configApi;
     @Resource
     private DeptApi deptApi;
+    @Resource
+    private PersonnelPositionSectionMapper positionSectionMapper;
+    @Autowired(required = false)
+    private PersonnelPositionSectionRedisDAO positionSectionRedisDAO;
+    @Autowired(required = false)
+    private PersonnelCertificateTypeMapper certificateTypeMapper;
+    @Autowired(required = false)
+    private PersonnelCertificateTypeRedisDAO certificateTypeRedisDAO;
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void warmUpTopologyCaches() {
+        try {
+            TenantUtils.execute(1L, () -> {
+                refreshPositionSectionCache();
+                refreshCertificateTypeCache();
+            });
+        } catch (RuntimeException ex) {
+            log.warn("Skipped Redis warm-up for personnel topology caches: {}", ex.getMessage());
+        }
+    }
 
     @Override
     public List<AreaTopology> getAreas() {
@@ -55,20 +90,105 @@ public class PersonnelDictTopologyServiceImpl implements PersonnelDictTopologySe
         return getPositions(loadSectionIds());
     }
 
-    private List<PositionTopology> getPositions(Set<Long> sections) {
-        List<PositionTopology> positions = parseList(POSITIONS_KEY, PositionTopology.class);
-        Set<String> names = new HashSet<>();
-        for (PositionTopology position : positions) {
-            require(position != null && PersonnelScopeResolver.PRODUCTION_DEPT_ID.equals(position.deptId())
-                    && StrUtil.isNotBlank(position.positionName()) && names.add(position.positionName())
-                    && position.allowedSectionDeptIds() != null && !position.allowedSectionDeptIds().isEmpty()
-                    && sections.containsAll(position.allowedSectionDeptIds())
-                    && position.allowedSectionDeptIds().contains(position.defaultSectionDeptId())
-                    && new HashSet<>(position.allowedSectionDeptIds()).size() == position.allowedSectionDeptIds().size(), POSITIONS_KEY);
+    @Override
+    public void refreshPositionSectionCache() {
+        if (positionSectionRedisDAO == null || positionSectionMapper == null) {
+            return;
         }
-        // Section sets are admin-editable config (design G2), so no fixed count or per-position rule here.
-        require(!positions.isEmpty(), POSITIONS_KEY);
+        List<PersonnelPositionSectionDO> rows = positionSectionMapper.selectEnabledList();
+        if (CollUtil.isEmpty(rows)) {
+            positionSectionRedisDAO.delete();
+        } else {
+            positionSectionRedisDAO.putAll(rows);
+            log.info("Synced {} personnel position-section mappings into Redis Hash", rows.size());
+        }
+    }
+
+    private List<PositionTopology> getPositions(Set<Long> sections) {
+        List<PersonnelPositionSectionDO> rows = loadPositionSectionRows();
+        require(CollUtil.isNotEmpty(rows), POSITIONS_SOURCE);
+        Set<String> names = new HashSet<>();
+        List<PositionTopology> positions = new ArrayList<>(rows.size());
+        for (PersonnelPositionSectionDO row : rows) {
+            require(row != null
+                    && PersonnelScopeResolver.PRODUCTION_DEPT_ID.equals(row.getDeptId())
+                    && StrUtil.isNotBlank(row.getPositionName())
+                    && names.add(row.getPositionName())
+                    && row.getSectionDeptId() != null
+                    && sections.contains(row.getSectionDeptId()), POSITIONS_SOURCE);
+            positions.add(new PositionTopology(
+                    row.getDeptId(),
+                    row.getPositionName(),
+                    row.getSectionDeptId(),
+                    List.of(row.getSectionDeptId()),
+                    row.getSectionCode(),
+                    row.getSectionName()));
+        }
+        require(!positions.isEmpty(), POSITIONS_SOURCE);
         return positions;
+    }
+
+    private List<PersonnelPositionSectionDO> loadPositionSectionRows() {
+        if (positionSectionRedisDAO != null) {
+            List<PersonnelPositionSectionDO> cached = positionSectionRedisDAO.getAll();
+            if (CollUtil.isNotEmpty(cached)) {
+                return cached;
+            }
+        }
+        List<PersonnelPositionSectionDO> fromDb = positionSectionMapper.selectEnabledList();
+        if (positionSectionRedisDAO != null && CollUtil.isNotEmpty(fromDb)) {
+            positionSectionRedisDAO.putAll(fromDb);
+        }
+        return fromDb;
+    }
+
+    @Override
+    public List<CertificateTopology> getCertificates() {
+        if (certificateTypeMapper == null && certificateTypeRedisDAO == null) {
+            return List.of();
+        }
+        List<PersonnelCertificateTypeDO> rows = loadCertificateTypeRows();
+        require(CollUtil.isNotEmpty(rows), CERTIFICATES_SOURCE);
+        Set<String> codes = new HashSet<>();
+        Set<String> names = new HashSet<>();
+        List<CertificateTopology> result = new ArrayList<>(rows.size());
+        for (PersonnelCertificateTypeDO row : rows) {
+            require(row != null && StrUtil.isNotBlank(row.getCode()) && codes.add(row.getCode())
+                    && StrUtil.isNotBlank(row.getName()) && names.add(row.getName()), CERTIFICATES_SOURCE);
+            result.add(new CertificateTopology(row.getCode(), row.getName(), row.getEnglishName(), row.getSort()));
+        }
+        return result;
+    }
+
+    @Override
+    public void refreshCertificateTypeCache() {
+        if (certificateTypeRedisDAO == null || certificateTypeMapper == null) {
+            return;
+        }
+        List<PersonnelCertificateTypeDO> rows = certificateTypeMapper.selectEnabledList();
+        if (CollUtil.isEmpty(rows)) {
+            certificateTypeRedisDAO.delete();
+        } else {
+            certificateTypeRedisDAO.putAll(rows);
+            log.info("Synced {} personnel certificate types into Redis Hash", rows.size());
+        }
+    }
+
+    private List<PersonnelCertificateTypeDO> loadCertificateTypeRows() {
+        if (certificateTypeRedisDAO != null) {
+            List<PersonnelCertificateTypeDO> cached = certificateTypeRedisDAO.getAll();
+            if (CollUtil.isNotEmpty(cached)) {
+                return cached;
+            }
+        }
+        if (certificateTypeMapper == null) {
+            return List.of();
+        }
+        List<PersonnelCertificateTypeDO> fromDb = certificateTypeMapper.selectEnabledList();
+        if (certificateTypeRedisDAO != null && CollUtil.isNotEmpty(fromDb)) {
+            certificateTypeRedisDAO.putAll(fromDb);
+        }
+        return fromDb;
     }
 
     @Override
@@ -80,7 +200,7 @@ public class PersonnelDictTopologyServiceImpl implements PersonnelDictTopologySe
         Set<Long> sections = departments.values().stream()
                 .filter(dept -> PersonnelScopeResolver.PRODUCTION_DEPT_ID.equals(dept.getParentId()))
                 .map(DeptRespDTO::getId).collect(Collectors.toSet());
-        return new TopologySnapshot(getAreas(), getPositions(sections), sections, departments);
+        return new TopologySnapshot(getAreas(), getPositions(sections), sections, departments, getCertificates());
     }
 
     private Set<Long> loadSectionIds() {

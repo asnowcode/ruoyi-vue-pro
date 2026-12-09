@@ -18,6 +18,8 @@ public class PersonnelEmployeePageReqVO extends cn.iocoder.yudao.framework.commo
     private String company;
     private String dutyStatus;
     private String nationality;
+    @Size(max = 128)
+    private String certificate;
     @Min(0) @Max(150)
     private Integer minAge;
     @Min(0) @Max(150)

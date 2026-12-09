@@ -3,6 +3,12 @@ package cn.iocoder.yudao.module.personnel.service.topology;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.topology.PersonnelCertificateTypeDO;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.topology.PersonnelPositionSectionDO;
+import cn.iocoder.yudao.module.personnel.dal.mysql.topology.PersonnelCertificateTypeMapper;
+import cn.iocoder.yudao.module.personnel.dal.mysql.topology.PersonnelPositionSectionMapper;
+import cn.iocoder.yudao.module.personnel.dal.redis.PersonnelCertificateTypeRedisDAO;
+import cn.iocoder.yudao.module.personnel.dal.redis.PersonnelPositionSectionRedisDAO;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import org.junit.jupiter.api.Test;
@@ -11,43 +17,118 @@ import org.mockito.Mock;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 import static cn.iocoder.yudao.module.personnel.service.topology.PersonnelDictTopologyServiceImpl.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
+public class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
     @InjectMocks private PersonnelDictTopologyServiceImpl service;
     @Mock private ConfigApi configApi;
     @Mock private DeptApi deptApi;
+    @Mock private PersonnelPositionSectionMapper positionSectionMapper;
+    @Mock private PersonnelPositionSectionRedisDAO positionSectionRedisDAO;
+    @Mock private PersonnelCertificateTypeMapper certificateTypeMapper;
+    @Mock private PersonnelCertificateTypeRedisDAO certificateTypeRedisDAO;
 
-    private String seed(String key) throws Exception {
+    private String readSeedSql() throws Exception {
         Path root = Path.of("").toAbsolutePath();
         while (!Files.isRegularFile(root.resolve("sql/postgresql/personnel_menu_dict_init.sql"))) {
             root = root.getParent();
             assertNotNull(root, "repository SQL seed not found");
         }
-        String sql = Files.readString(root.resolve("sql/postgresql/personnel_menu_dict_init.sql"));
+        return Files.readString(root.resolve("sql/postgresql/personnel_menu_dict_init.sql"));
+    }
+
+    private String seedConfig(String sql, String key) {
         var matcher = Pattern.compile(Pattern.quote(key) + "', '((?:''|[^'])*+)'").matcher(sql);
         assertTrue(matcher.find(), key);
         return matcher.group(1).replace("''", "'");
     }
 
+    public static List<PersonnelPositionSectionDO> parseSeedPositions(String sql) {
+        int start = sql.indexOf("INSERT INTO personnel_position_section");
+        assertTrue(start >= 0, "personnel_position_section seed block not found");
+        String block = sql.substring(start);
+        var matcher = Pattern.compile(
+                "\\((\\d+),\\s*(\\d+),\\s*'((?:''|[^'])*+)',\\s*'((?:''|[^'])*+)',\\s*'((?:''|[^'])*+)',\\s*(\\d+),\\s*(\\d+),\\s*(\\d+),\\s*'((?:''|[^'])*+)'\\)")
+                .matcher(block);
+        List<PersonnelPositionSectionDO> rows = new ArrayList<>();
+        while (matcher.find()) {
+            PersonnelPositionSectionDO row = new PersonnelPositionSectionDO();
+            row.setId(Long.parseLong(matcher.group(1)));
+            row.setDeptId(Long.parseLong(matcher.group(2)));
+            row.setPositionName(matcher.group(3).replace("''", "'"));
+            row.setSectionCode(matcher.group(4));
+            row.setSectionName(matcher.group(5));
+            row.setSectionDeptId(Long.parseLong(matcher.group(6)));
+            row.setSort(Integer.parseInt(matcher.group(7)));
+            row.setStatus(Integer.parseInt(matcher.group(8)));
+            row.setRemark(matcher.group(9).replace("''", "'"));
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    public static List<PersonnelCertificateTypeDO> parseSeedCertificates(String sql) {
+        int start = sql.indexOf("INSERT INTO personnel_certificate_type");
+        assertTrue(start >= 0, "personnel_certificate_type seed block not found");
+        String block = sql.substring(start);
+        var matcher = Pattern.compile(
+                "\\((\\d+),\\s*'((?:''|[^'])*+)',\\s*'((?:''|[^'])*+)',\\s*'((?:''|[^'])*+)',\\s*(\\d+),\\s*(\\d+),\\s*'((?:''|[^'])*+)'\\)")
+                .matcher(block);
+        List<PersonnelCertificateTypeDO> rows = new ArrayList<>();
+        while (matcher.find()) {
+            PersonnelCertificateTypeDO row = new PersonnelCertificateTypeDO();
+            row.setId(Long.parseLong(matcher.group(1)));
+            row.setCode(matcher.group(2));
+            row.setName(matcher.group(3).replace("''", "'"));
+            row.setEnglishName(matcher.group(4).replace("''", "'"));
+            row.setSort(Integer.parseInt(matcher.group(5)));
+            row.setStatus(Integer.parseInt(matcher.group(6)));
+            row.setRemark(matcher.group(7).replace("''", "'"));
+            rows.add(row);
+        }
+        return rows;
+    }
+
     @Test
-    void parsesSeededSixAreasAndNinetyFourPositionsAndVacationRules() throws Exception {
-        String areas = seed(AREAS_KEY);
-        String positions = seed(POSITIONS_KEY);
-        String vacation = seed(VACATION_KEY);
-        when(configApi.getConfigValueByKey(AREAS_KEY)).thenReturn(areas);
-        when(configApi.getConfigValueByKey(POSITIONS_KEY)).thenReturn(positions);
-        when(configApi.getConfigValueByKey(VACATION_KEY)).thenReturn(vacation);
+    void parsesSeededSixAreasNineSectionsAndOneHundredThirtyTwoPositionsWithRedisCache() throws Exception {
+        String sql = readSeedSql();
+        when(configApi.getConfigValueByKey(AREAS_KEY)).thenReturn(seedConfig(sql, AREAS_KEY));
+        when(configApi.getConfigValueByKey(VACATION_KEY)).thenReturn(seedConfig(sql, VACATION_KEY));
+
+        List<PersonnelPositionSectionDO> seededRows = parseSeedPositions(sql);
+        assertEquals(132, seededRows.size());
+        List<PersonnelCertificateTypeDO> seededCerts = parseSeedCertificates(sql);
+        assertEquals(12, seededCerts.size());
+        AtomicReference<List<PersonnelPositionSectionDO>> redisStore = new AtomicReference<>(List.of());
+        when(positionSectionRedisDAO.getAll()).thenAnswer(inv -> redisStore.get());
+        doAnswer(inv -> {
+            redisStore.set(List.copyOf(inv.getArgument(0)));
+            return null;
+        }).when(positionSectionRedisDAO).putAll(anyList());
+        when(positionSectionMapper.selectEnabledList()).thenReturn(seededRows);
+
+        AtomicReference<List<PersonnelCertificateTypeDO>> certRedisStore = new AtomicReference<>(List.of());
+        when(certificateTypeRedisDAO.getAll()).thenAnswer(inv -> certRedisStore.get());
+        doAnswer(inv -> {
+            certRedisStore.set(List.copyOf(inv.getArgument(0)));
+            return null;
+        }).when(certificateTypeRedisDAO).putAll(anyList());
+        when(certificateTypeMapper.selectEnabledList()).thenReturn(seededCerts);
+
         var sections = List.of(
-                section(50107L, "管理层"), section(50108L, "运行路"), section(50109L, "维护路"),
-                section(50110L, "电站路"), section(50111L, "工程师路"));
-        when(deptApi.getChildDeptList(50102L)).thenReturn(sections);
-        when(deptApi.getChildDeptList(50101L)).thenReturn(sections);
+                section(103L, "管理层"), section(106L, "运行路"), section(112L, "维护路"),
+                section(120L, "电站路"), section(121L, "工程师路"), section(124L, "生产支持"),
+                section(125L, "生产路"), section(126L, "厂家技服人员"), section(127L, "培训路"));
+        when(deptApi.getChildDeptList(101L)).thenReturn(sections);
+        when(deptApi.getChildDeptList(100L)).thenReturn(sections);
+
         assertEquals(6, service.getAreas().size());
         assertEquals("PLANT_1", service.derivePlant("Goumeri"));
         assertEquals("PLANT_2", service.derivePlant("Koulele"));
@@ -55,22 +136,52 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
         assertThrows(ServiceException.class, () -> service.derivePlant("Unknown"));
         service.validateAreaLocation("Goumeri", "Goumeri-CAMP");
         assertThrows(ServiceException.class, () -> service.validateAreaLocation("Niamey", "Goumeri-CAMP"));
-        assertEquals(94, service.getPositions().size());
+
+        // 1st read: cache miss -> queries DB once and persists Redis Hash Map
+        assertEquals(132, service.getPositions().size());
+        assertEquals(12, service.getCertificates().size());
+        verify(positionSectionMapper, times(1)).selectEnabledList();
+        verify(positionSectionRedisDAO, times(1)).putAll(seededRows);
+        verify(certificateTypeMapper, times(1)).selectEnabledList();
+        verify(certificateTypeRedisDAO, times(1)).putAll(seededCerts);
+
+        // 2nd read: hits Redis Hash Map -> ZERO additional DB queries!
         var snapshot = service.loadSnapshot();
-        assertEquals(50111L, snapshot.resolvePositionSection(50102L, "ESP Engineer", null));
-        assertEquals(50111L, snapshot.resolvePositionSection(50102L, "esp engineer", null));
-        assertEquals(50111L, snapshot.resolvePositionSection(50102L, "System Engineer", null));
-        assertEquals(50109L, snapshot.resolvePositionSection(50102L, "System engineer", null));
-        assertThrows(ServiceException.class, () -> snapshot.resolvePositionSection(50102L, "SYSTEM ENGINEER", null));
-        assertEquals(50109L, snapshot.resolvePositionSection(50102L, "Supervisor", null));
-        assertEquals(50108L, snapshot.resolvePositionSection(50102L, "Supervisor", 50108L));
-        assertThrows(ServiceException.class, () -> snapshot.resolvePositionSection(50102L, "Supervisor", 50110L));
-        assertEquals(50110L, snapshot.resolvePositionSection(50102L, "Electrical Technician", 50110L));
-        assertThrows(ServiceException.class, () -> snapshot.resolvePositionSection(50102L, "Unknown", null));
-        assertEquals(50108L, snapshot.resolvePositionSection(50108L, "Supervisor", null));
-        assertEquals(50103L, snapshot.resolvePositionSection(50103L, "Free text", null));
-        assertEquals(50103L, snapshot.resolvePositionSection(50103L, "Free text", 50103L));
-        assertThrows(ServiceException.class, () -> snapshot.resolvePositionSection(50103L, "Free text", 50104L));
+        verify(positionSectionMapper, times(1)).selectEnabledList();
+        verify(certificateTypeMapper, times(1)).selectEnabledList();
+
+        // Verify multi-select certificates normalization (including H₂S alias, NONE/无 -> null, invalid rejection)
+        assertNull(snapshot.normalizeCertificates(null));
+        assertNull(snapshot.normalizeCertificates(""));
+        assertNull(snapshot.normalizeCertificates("无"));
+        assertEquals("电工证, 气体检测员证 (AGT), 硫化氢防护证 (H2S)",
+                snapshot.normalizeCertificates("硫化氢防护证（H₂S）, 电工证, AGT, 无"));
+        assertThrows(ServiceException.class, () -> snapshot.normalizeCertificates("电工证, 不存在的证"));
+
+        // Verify exact 1:1 auto-mapping across all sections
+        assertEquals(103L, snapshot.resolvePositionSection(101L, "Deputy Manager", null));
+        assertEquals(106L, snapshot.resolvePositionSection(101L, "Operation Supervisor", null));
+        assertEquals(112L, snapshot.resolvePositionSection(101L, "Supervisor", null));
+        assertEquals(112L, snapshot.resolvePositionSection(101L, "System Engineer", null));
+        assertEquals(112L, snapshot.resolvePositionSection(101L, "system engineer", null));
+        assertEquals(120L, snapshot.resolvePositionSection(101L, "Solar Operator", null));
+        assertEquals(121L, snapshot.resolvePositionSection(101L, "Engineering Superintendent", null));
+        assertEquals(124L, snapshot.resolvePositionSection(101L, "Foreman Assistant-FSF", null));
+        assertEquals(125L, snapshot.resolvePositionSection(101L, "Production Engineer", null));
+        assertEquals(125L, snapshot.resolvePositionSection(101L, "Planner", null));
+        assertEquals(126L, snapshot.resolvePositionSection(101L, "ESP Engineer", null));
+        assertEquals(126L, snapshot.resolvePositionSection(101L, "esp engineer", null));
+        // Existing employee changing position automatically remaps to the new position's section!
+        assertEquals(121L, snapshot.resolvePositionSection(112L, "Engineering Superintendent", null));
+        // Double-space variant in Power Plant resolves unambiguously to 120
+        assertEquals(120L, snapshot.resolvePositionSection(101L, "Sokor-FPF PP - Jichai Operator", null));
+        // Explicit mismatched section is still rejected
+        assertThrows(ServiceException.class, () -> snapshot.resolvePositionSection(101L, "Supervisor", 120L));
+        assertThrows(ServiceException.class, () -> snapshot.resolvePositionSection(101L, "Unknown", null));
+        // Non-production departments pass through
+        assertEquals(102L, snapshot.resolvePositionSection(102L, "Free text", null));
+        assertEquals(102L, snapshot.resolvePositionSection(102L, "Free text", 102L));
+        assertThrows(ServiceException.class, () -> snapshot.resolvePositionSection(102L, "Free text", 118L));
         assertEquals(new PersonnelDictTopologyService.VacationRules(2, 35, 7), service.getVacationRules());
     }
 
@@ -89,25 +200,24 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
         for (int i = 0; i < 12; i++) {
             assertThrows(IllegalStateException.class, service::getAreas, "area case " + i);
         }
-        when(deptApi.getChildDeptList(50102L)).thenReturn(null);
-        when(configApi.getConfigValueByKey(POSITIONS_KEY)).thenReturn(
-                "[{\"positionName\":\"Operator\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108]}]");
+        when(positionSectionRedisDAO.getAll()).thenReturn(List.of());
+        when(deptApi.getChildDeptList(101L)).thenReturn(null);
+        when(positionSectionMapper.selectEnabledList()).thenReturn(List.of(posRow(101L, "Operator", 106L)));
         assertThrows(IllegalStateException.class, service::getPositions);
-        assertEquals(50103L, new PersonnelDictTopologyService.TopologySnapshot(List.of(), List.of(), java.util.Set.of(), java.util.Map.of())
-                .resolvePositionSection(50103L, "Free text", null));
+        assertEquals(102L, new PersonnelDictTopologyService.TopologySnapshot(List.of(), List.of(), java.util.Set.of(), java.util.Map.of())
+                .resolvePositionSection(102L, "Free text", null));
 
-        when(deptApi.getChildDeptList(50102L)).thenReturn(List.of(section(50108L, "运行路"), new DeptRespDTO().setId(50199L).setParentId(50101L).setName("其他")));
-        when(configApi.getConfigValueByKey(POSITIONS_KEY)).thenReturn(
-                "[]", "[null]",
-                "[{\"positionName\":\"Operator\",\"deptId\":50103,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108]}]",
-                "[{\"positionName\":\" \",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108]}]",
-                "[{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108]},{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108]}]",
-                "[{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":null}]",
-                "[{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[]}]",
-                "[{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50199,\"allowedSectionDeptIds\":[50199]}]",
-                "[{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50109,\"allowedSectionDeptIds\":[50108]}]",
-                "[{\"positionName\":\"Op\",\"deptId\":50102,\"defaultSectionDeptId\":50108,\"allowedSectionDeptIds\":[50108,50108]}]");
-        for (int i = 0; i < 10; i++) {
+        when(deptApi.getChildDeptList(101L)).thenReturn(List.of(section(106L, "运行路"), new DeptRespDTO().setId(50199L).setParentId(100L).setName("其他")));
+        List<List<PersonnelPositionSectionDO>> badRows = List.of(
+                List.of(),
+                java.util.Collections.singletonList(null),
+                List.of(posRow(102L, "Operator", 106L)),
+                List.of(posRow(101L, " ", 106L)),
+                List.of(posRow(101L, "Op", 106L), posRow(101L, "Op", 106L)),
+                List.of(posRow(101L, "Op", null)),
+                List.of(posRow(101L, "Op", 50199L)));
+        for (int i = 0; i < badRows.size(); i++) {
+            when(positionSectionMapper.selectEnabledList()).thenReturn(badRows.get(i));
             assertThrows(IllegalStateException.class, service::getPositions, "position case " + i);
         }
 
@@ -124,27 +234,7 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void adminCanSplitSupervisorAndChangePositionCountWithoutCodeChange() {
-        when(configApi.getConfigValueByKey(AREAS_KEY)).thenReturn("""
-                [{"areaCode":"Goumeri","plantCode":"PLANT_1","workLocations":["Goumeri-CPF"]},
-                 {"areaCode":"Sokor","plantCode":"PLANT_1","workLocations":["Sokor-FPF"]},
-                 {"areaCode":"Jaouro","plantCode":"PLANT_1","workLocations":["Jaouro-FPF"]},
-                 {"areaCode":"Dibeilla","plantCode":"PLANT_2","workLocations":["Dibeilla-CPF"]},
-                 {"areaCode":"Koulele","plantCode":"PLANT_2","workLocations":["Koulele-CPF"]},
-                 {"areaCode":"Niamey","plantCode":null,"workLocations":["Niamey Office"]}]""");
-        var sections = List.of(section(50108L, "运行路"), section(50109L, "维护路"));
-        when(deptApi.getChildDeptList(50102L)).thenReturn(sections);
-        when(deptApi.getChildDeptList(50101L)).thenReturn(sections);
-        when(configApi.getConfigValueByKey(POSITIONS_KEY)).thenReturn("""
-                [{"positionName":"Supervisor","deptId":50102,"defaultSectionDeptId":50108,"allowedSectionDeptIds":[50108]},
-                 {"positionName":"Maintenance Supervisor","deptId":50102,"defaultSectionDeptId":50109,"allowedSectionDeptIds":[50109]}]""");
-        assertEquals(2, service.getPositions().size());
-        assertEquals(50108L, service.loadSnapshot().resolvePositionSection(50102L, "Supervisor", null));
-    }
-
-    @Test
     void plantIsDerivedFromConfigNotFromHardCodedCode() {
-        // An admin moves Dibeilla to PLANT_1 in infra_config 50101; the config is the single source of truth.
         when(configApi.getConfigValueByKey(AREAS_KEY)).thenReturn("""
                 [{"areaCode":"Goumeri","plantCode":"PLANT_1","workLocations":["Goumeri-CPF"]},
                  {"areaCode":"Sokor","plantCode":"PLANT_1","workLocations":["Sokor-FPF"]},
@@ -158,7 +248,6 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
 
     @Test
     void invalidPlantCodesAndNonNullNiameyFailClosed() {
-        // R2-C: five field areas must map to PLANT_1/PLANT_2 and Niamey must map to null
         String template = """
                 [{"areaCode":"Goumeri","plantCode":%s,"workLocations":["Goumeri-CPF"]},
                  {"areaCode":"Sokor","plantCode":"PLANT_1","workLocations":["Sokor-FPF"]},
@@ -167,19 +256,51 @@ class PersonnelDictTopologyServiceTest extends BaseMockitoUnitTest {
                  {"areaCode":"Koulele","plantCode":"PLANT_2","workLocations":["Koulele-CPF"]},
                  {"areaCode":"Niamey","plantCode":%s,"workLocations":["Niamey Office"]}]""";
         var badConfigs = List.of(
-                template.formatted("\"PLANT_1\"", "\"PLANT_1\""), // Niamey non-null
-                template.formatted("\"PLANT_1\"", "\"\""),        // Niamey blank string
-                template.formatted("null", "null"),               // field area null
-                template.formatted("\"PLANT_3\"", "null"),        // unknown plant
-                template.formatted("\"plant_1\"", "null"),        // wrong case typo
-                template.formatted("\"\"", "null"));              // empty string
+                template.formatted("\"PLANT_1\"", "\"PLANT_1\""),
+                template.formatted("\"PLANT_1\"", "\"\""),
+                template.formatted("null", "null"),
+                template.formatted("\"PLANT_3\"", "null"),
+                template.formatted("\"plant_1\"", "null"),
+                template.formatted("\"\"", "null"));
         for (int i = 0; i < badConfigs.size(); i++) {
             when(configApi.getConfigValueByKey(AREAS_KEY)).thenReturn(badConfigs.get(i));
             assertThrows(IllegalStateException.class, service::getAreas, "plantCode case " + i);
         }
     }
 
-    private DeptRespDTO section(Long id, String name) {
-        return new DeptRespDTO().setId(id).setParentId(50102L).setName(name);
+    @Test
+    void warmUpRefreshesEvenWhenCacheAlreadyPopulatedAndEmptyCertificatesFailClosed() {
+        when(positionSectionMapper.selectEnabledList()).thenReturn(List.of(posRow(101L, "Operator", 106L)));
+        var cert = new PersonnelCertificateTypeDO();
+        cert.setCode("ELECTRICIAN");
+        cert.setName("电工证");
+        cert.setEnglishName("Electrician Certificate");
+        cert.setSort(1);
+        cert.setStatus(0);
+        when(certificateTypeMapper.selectEnabledList()).thenReturn(List.of(cert));
+
+        service.warmUpTopologyCaches();
+        verify(positionSectionRedisDAO, times(1)).putAll(anyList());
+        verify(certificateTypeRedisDAO, times(1)).putAll(anyList());
+
+        when(certificateTypeRedisDAO.getAll()).thenReturn(List.of());
+        when(certificateTypeMapper.selectEnabledList()).thenReturn(List.of());
+        assertThrows(IllegalStateException.class, service::getCertificates);
+    }
+
+    private static DeptRespDTO section(long id, String name) {
+        return new DeptRespDTO().setId(id).setParentId(101L).setName(name);
+    }
+
+    private static PersonnelPositionSectionDO posRow(Long deptId, String pos, Long secId) {
+        PersonnelPositionSectionDO row = new PersonnelPositionSectionDO();
+        row.setDeptId(deptId);
+        row.setPositionName(pos);
+        row.setSectionDeptId(secId);
+        row.setSectionCode("OPS");
+        row.setSectionName("运行路");
+        row.setSort(1);
+        row.setStatus(0);
+        return row;
     }
 }

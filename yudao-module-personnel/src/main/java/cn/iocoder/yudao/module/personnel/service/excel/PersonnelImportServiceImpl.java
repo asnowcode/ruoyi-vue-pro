@@ -91,7 +91,9 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                 }
                 var employee = row.getEmployee();
                 employeeMapper.update(employee, new LambdaUpdateWrapper<PersonnelEmployeeDO>()
-                        .eq(PersonnelEmployeeDO::getId, employee.getId()).set(employee.getPlant() == null, PersonnelEmployeeDO::getPlant, null));
+                        .eq(PersonnelEmployeeDO::getId, employee.getId())
+                        .set(employee.getPlant() == null, PersonnelEmployeeDO::getPlant, null)
+                        .set(row.isClearCertificates(), PersonnelEmployeeDO::getCertificates, null));
             }
             var response = new PersonnelImportCommitRespVO();
             response.setCreatedCount(preview.getCreateCount());
@@ -134,15 +136,30 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                         headerRows++;
                         return;
                     }
-                    if (headerRows != 2 || headers.size() != 25) {
+                    if (headerRows != 2 || headers.size() < IMPORT_CHINESE_HEADERS.size() - 1 || headers.size() > CHINESE_HEADERS.size()) {
                         throw exception(IMPORT_FILE_INVALID);
                     }
                     if (!headerValidated) {
                         Set<String> allHeaders = headers.values().stream().flatMap(Collection::stream)
                                 .map(RosterGeneralExcelAdapter::normalizeHeader).collect(Collectors.toSet());
-                        for (int i = 0; i < 25; i++) {
-                            if (!allHeaders.contains(normalizeHeader(CHINESE_HEADERS.get(i)))
-                                    && !allHeaders.contains(normalizeHeader(ENGLISH_HEADERS.get(i)))) {
+                        Set<String> allowedHeaders = new HashSet<>();
+                        CHINESE_HEADERS.forEach(h -> allowedHeaders.add(normalizeHeader(h)));
+                        ENGLISH_HEADERS.forEach(h -> allowedHeaders.add(normalizeHeader(h)));
+                        for (List<String> colNames : headers.values()) {
+                            boolean matched = colNames.stream()
+                                    .map(RosterGeneralExcelAdapter::normalizeHeader)
+                                    .anyMatch(allowedHeaders::contains);
+                            if (!matched) {
+                                throw exception(IMPORT_FILE_INVALID);
+                            }
+                        }
+                        for (int i = 0; i < IMPORT_CHINESE_HEADERS.size(); i++) {
+                            String cn = IMPORT_CHINESE_HEADERS.get(i);
+                            if ("持证情况".equals(cn)) {
+                                continue; // 可选列，兼容不含持证情况的旧模板
+                            }
+                            if (!allHeaders.contains(normalizeHeader(cn))
+                                    && !allHeaders.contains(normalizeHeader(IMPORT_ENGLISH_HEADERS.get(i)))) {
                                 throw exception(IMPORT_FILE_INVALID);
                             }
                         }
@@ -186,11 +203,10 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
     }
 
     private void validate(List<Row> rows, PersonnelImportPreviewRespVO result, boolean lock) {
-        // Topology and the 50101 dept subtree load once per request inside loadSnapshot(), before any
+        // Topology and the 100 dept subtree load once per request inside loadSnapshot(), before any
         // FOR UPDATE row locks, so bulk import runs zero per-row DeptApi/ConfigApi queries while holding locks.
-        // Departments resolve only inside the 尼日尔公司 50101 subtree: the tenant also keeps
-        // legacy same-named departments outside it (a second 生产部 under root 100), which
-        // must never collide with the seeded tree.
+        // Departments resolve only inside the 尼日尔公司 100 subtree so any department outside it
+        // can never collide with the canonical organization tree.
         var topology = topologyService.loadSnapshot();
         var departments = topology.departments().values();
         rows.forEach(row -> {
@@ -242,7 +258,9 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                         employee.setDeptId(topology.resolvePositionSection(department.getId(), employee.getPosition(), null));
                     }
                 }
+                String rawCertificates = employee.getCertificates();
                 employeeService.normalizeAndValidate(employee, topology);
+                row.setClearCertificates(StrUtil.isNotBlank(rawCertificates) && employee.getCertificates() == null);
                 accessGuard.assertCanWriteEmployee(employee.getDeptId(), employee.getPlant(), employee.getArea(), employee.getPersonnelType());
                 if (old != null) {
                     // Check the stored scope before reporting any stored state.
@@ -260,6 +278,9 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
                     BeanUtil.copyProperties(old, merged);
                     BeanUtil.copyProperties(employee, merged, CopyOptions.create().ignoreNullValue());
                     merged.setPlant(employee.getPlant());
+                    if (row.isClearCertificates()) {
+                        merged.setCertificates(null);
+                    }
                     // Clear inherited audit fields so DefaultDBFieldHandler.updateFill advances them.
                     merged.setUpdater(null);
                     merged.setUpdateTime(null);
@@ -320,5 +341,6 @@ public class PersonnelImportServiceImpl implements PersonnelImportService {
         private String section;
         private PersonnelEmployeeDO employee;
         private boolean existing;
+        private boolean clearCertificates;
     }
 }

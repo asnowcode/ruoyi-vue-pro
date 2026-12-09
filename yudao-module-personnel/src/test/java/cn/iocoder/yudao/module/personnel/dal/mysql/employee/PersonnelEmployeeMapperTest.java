@@ -30,7 +30,7 @@ class PersonnelEmployeeMapperTest extends PersonnelV2TestSupport {
         second.setDutyStatus("ON_DUTY_NIGHT"); second.setNationality("Nigerien");
         second.setShiftArrivalDate(TODAY.minusDays(28)); employeeMapper.updateById(second);
         var req = new PersonnelEmployeePageReqVO(); req.setPageSize(1); req.setDutyStatus("ON_DUTY_NIGHT");
-        var page = employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, List.of(50103L), null, null,
+        var page = employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, List.of(102L), null, null,
                 TODAY.minusMonths(2).plusDays(7), TODAY.minusDays(28)).orderByAsc(PersonnelEmployeeDO::getId));
         assertEquals(1, page.getTotal()); assertEquals(second.getId(), page.getList().getFirst().getId());
         req.setDutyStatus("ON_HOLD");
@@ -43,6 +43,17 @@ class PersonnelEmployeeMapperTest extends PersonnelV2TestSupport {
         assertEquals(0, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
         req.setPersonnelType(null); req.setCompany("CPTDC"); req.setWorkLocation("CPF");
         assertEquals(2, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
+        // Certificate filter: specific cert (in multi-cert string) and NONE/无
+        first.setCertificates("电工证, 气体检测员证 (AGT)");
+        employeeMapper.updateById(first);
+        req.setCertificate("电工证");
+        assertEquals(1, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
+        req.setCertificate("气体检测员证 (AGT)");
+        assertEquals(1, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
+        req.setCertificate("无");
+        assertEquals(1, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
+        req.setCertificate("焊工证");
+        assertEquals(0, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
     }
 
     @Test
@@ -55,7 +66,7 @@ class PersonnelEmployeeMapperTest extends PersonnelV2TestSupport {
         assertTrue(transferMapper.selectActivePendingEmployeeIds(List.of(employee.getId())).isEmpty());
         var archive = new PersonnelDailyArchiveDO();
         archive.setArchiveDate(TODAY); archive.setEmployeeId(employee.getId()); archive.setEmployeeNo("E1");
-        archive.setEnglishName("Zhang San"); archive.setDeptId(50103L); archive.setDepartmentName("管道部");
+        archive.setEnglishName("Zhang San"); archive.setDeptId(102L); archive.setDepartmentName("管道部");
         archive.setArea("Goumeri"); archive.setWorkLocation("CPF"); archive.setCompany("CPTDC"); archive.setPersonnelType("OWN_DIRECT");
         archive.setPosition("Engineer"); archive.setNationality("Chinese"); archive.setSex(1); archive.setAgeOnDate(52);
         archive.setDutyStatus("ON_DUTY_DAY"); archive.setEmploymentStatus("ACTIVE"); archive.setCapturedAt(clock.now()); archive.setIsLate(false);
@@ -79,7 +90,7 @@ class PersonnelEmployeeMapperTest extends PersonnelV2TestSupport {
         assertEquals(0, transferMapper.selectTransferPage(page, "TIMELINE", null, null, 9L,
                 cn.iocoder.yudao.module.personnel.service.security.PersonnelScope.NONE).getTotal());
         var write = new cn.iocoder.yudao.module.personnel.service.security.PersonnelScope.Scope(
-                java.util.Set.of(50103L), java.util.Set.of("PLANT_1"), java.util.Set.of(), true);
+                java.util.Set.of(102L), java.util.Set.of("PLANT_1"), java.util.Set.of(), true);
         var maintainer = new cn.iocoder.yudao.module.personnel.service.security.PersonnelScope(
                 List.of(write), List.of(write), true, false, false);
         assertEquals(1, transferMapper.selectTransferPage(page, "OUTGOING", null, null, 9L, maintainer).getTotal());

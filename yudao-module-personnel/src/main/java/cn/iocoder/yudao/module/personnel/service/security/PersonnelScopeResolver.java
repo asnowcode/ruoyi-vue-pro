@@ -18,8 +18,8 @@ import java.util.Set;
 public class PersonnelScopeResolver {
 
     private static final String CONTEXT_KEY = PersonnelScopeResolver.class.getName();
-    public static final Long ORG_ROOT_DEPT_ID = 50101L;
-    public static final Long PRODUCTION_DEPT_ID = 50102L;
+    public static final Long ORG_ROOT_DEPT_ID = 100L;
+    public static final Long PRODUCTION_DEPT_ID = 101L;
     public static final List<String> AREAS = List.of("Goumeri", "Sokor", "Jaouro", "Dibeilla", "Koulele", "Niamey");
 
     @Resource
@@ -43,30 +43,45 @@ public class PersonnelScopeResolver {
 
     private PersonnelScope resolve(LoginUser user) {
         Long userId = user.getId();
-        boolean supervisor = permissionApi.hasAnyRoles(userId, "personnel_field_supervisor");
-        boolean admin = permissionApi.hasAnyRoles(userId, "personnel_admin");
+        boolean superAdmin = permissionApi.hasAnyRoles(userId, "super_admin");
+        boolean supervisor = !superAdmin && permissionApi.hasAnyRoles(userId, "personnel_field_supervisor");
+        boolean admin = superAdmin || permissionApi.hasAnyRoles(userId, "personnel_admin");
+        boolean hr = permissionApi.hasAnyRoles(userId, "personnel_hr");
         List<PersonnelScope.Scope> read = new ArrayList<>();
         List<PersonnelScope.Scope> write = new ArrayList<>();
+        List<PersonnelScope.Scope> delete = new ArrayList<>();
         boolean canExport = false;
+        boolean maintainer = false;
         if (admin) {
             PersonnelScope.Scope all = new PersonnelScope.Scope(Set.of(), Set.of(), Set.of(), false);
             read.add(all);
             write.add(all);
+            delete.add(all);
+            canExport = true;
+        } else if (hr) {
+            // HR 全司花名册读写/离岗，但不可删除；动迁页作为全司时间线只读观察者
+            read.add(new PersonnelScope.Scope(Set.of(), Set.of(), Set.of(), false, true));
+            write.add(new PersonnelScope.Scope(Set.of(), Set.of(), Set.of(), false));
             canExport = true;
         }
         for (int plant = 1; plant <= 2; plant++) {
             if (permissionApi.hasAnyRoles(userId, "personnel_plant" + plant + "_maintainer")) {
                 Set<Long> departments = deptTree(PRODUCTION_DEPT_ID);
+                PersonnelScope.Scope plantWrite = new PersonnelScope.Scope(departments, Set.of("PLANT_" + plant), Set.of(), true);
                 read.add(new PersonnelScope.Scope(departments, Set.of(), Set.of(), true));
-                write.add(new PersonnelScope.Scope(departments, Set.of("PLANT_" + plant), Set.of(), true));
+                write.add(plantWrite);
+                delete.add(plantWrite);
                 canExport = true;
+                maintainer = true;
             }
         }
         if (permissionApi.hasAnyRoles(userId, "personnel_niamey_maintainer")) {
             PersonnelScope.Scope niamey = new PersonnelScope.Scope(deptTree(PRODUCTION_DEPT_ID), Set.of(), Set.of("Niamey"), true);
             read.add(niamey);
             write.add(niamey);
+            delete.add(niamey);
             canExport = true;
+            maintainer = true;
         }
         for (String area : AREAS) {
             if (permissionApi.hasAnyRoles(userId, "personnel_area_chief_" + area.toLowerCase(java.util.Locale.ROOT))) {
@@ -90,7 +105,9 @@ public class PersonnelScopeResolver {
             }
             canExport |= leader;
         }
-        return new PersonnelScope(read, supervisor ? List.of() : write, canExport && !supervisor, supervisor, admin);
+        return new PersonnelScope(read, supervisor ? List.of() : write, supervisor ? List.of() : delete,
+                canExport && !supervisor, supervisor, admin,
+                (admin || hr) && !supervisor, (admin || maintainer) && !supervisor);
     }
 
     private Set<Long> deptTree(Long deptId) {

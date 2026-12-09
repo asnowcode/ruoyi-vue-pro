@@ -68,10 +68,24 @@ public class PersonnelAccessGuard {
         }
     }
 
+    public void assertCanDemobilizeEmployee() {
+        PersonnelScope scope = scopeResolver.resolve();
+        if (!scope.canDemobilize() || scope.supervisorDeny()) {
+            throw exception(EMPLOYEE_WRITE_ACCESS_DENIED);
+        }
+    }
+
     public void assertCanDeleteEmployee() {
         PersonnelScope scope = scopeResolver.resolve();
-        if (!scope.admin() || scope.supervisorDeny()) {
+        if (!scope.canDelete() || scope.supervisorDeny()) {
             throw exception(EMPLOYEE_WRITE_ACCESS_DENIED);
+        }
+    }
+
+    public void assertCanDeleteEmployee(Long deptId, String plant, String area, String personnelType) {
+        assertCanDeleteEmployee();
+        if (!scopeResolver.resolve().canDelete(deptId, plant, area, personnelType)) {
+            throw exception(EMPLOYEE_WRITE_OUT_OF_SCOPE);
         }
     }
 

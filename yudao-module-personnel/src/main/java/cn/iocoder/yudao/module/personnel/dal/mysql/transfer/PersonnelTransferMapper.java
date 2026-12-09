@@ -45,6 +45,10 @@ public interface PersonnelTransferMapper extends BaseMapperX<PersonnelTransferDO
                 q.apply("1 = 0");
                 if (!scope.supervisorDeny()) {
                     for (var write : scope.writeScope()) {
+                        // HR 等无厂区/片区边界的非 admin 写范围不参与动迁经办分支，避免 INCOMING 空谓词泄露全部动迁单
+                        if (write.plants().isEmpty() && write.areas().isEmpty()) {
+                            continue;
+                        }
                         q.or(branch -> branch.and(inner -> {
                             if (!"INCOMING".equals(tab)) {
                                 inner.eq(PersonnelTransferDO::getInitiatorUserId, userId);
@@ -78,6 +82,8 @@ public interface PersonnelTransferMapper extends BaseMapperX<PersonnelTransferDO
                                             .or().in(PersonnelTransferDO::getTargetArea, read.areas())));
                         } else if (!read.deptIds().isEmpty()) {
                             q.or(a -> a.apply(employeeScopeSql(read)).ne(PersonnelTransferDO::getStatus, "PENDING"));
+                        } else {
+                            q.or(a -> a.ne(PersonnelTransferDO::getStatus, "PENDING"));
                         }
                     }
                 }

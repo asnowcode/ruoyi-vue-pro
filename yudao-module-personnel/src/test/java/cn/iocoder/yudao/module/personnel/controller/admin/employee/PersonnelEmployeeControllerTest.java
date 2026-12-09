@@ -26,7 +26,10 @@ class PersonnelEmployeeControllerTest extends BaseMockitoUnitTest {
         var summary = new PersonnelSummaryRespVO(); summary.setTotalActiveCount(15);
         when(employeeService.getSummary(50102L, "PLANT_1", "Goumeri")).thenReturn(summary);
         assertSame(summary, controller.getSummary(50102L, "PLANT_1", "Goumeri").getData());
-        assertEquals(Set.of("onDutyCount", "totalActiveCount", "pendingTransferCount", "overdueTransferCount", "plants", "areas"),
+        assertEquals(Set.of("onDutyCount", "onDutyChineseCount", "onDutyNigerienCount", "onDutyInternationalCount",
+                        "onLeaveCount", "onLeaveChineseCount", "onLeaveNigerienCount", "onLeaveInternationalCount",
+                        "onHoldCount", "totalActiveCount", "pendingTransferCount", "overdueTransferCount",
+                        "plants", "areas", "sections"),
                 Arrays.stream(PersonnelSummaryRespVO.class.getDeclaredFields()).filter(f -> !f.isSynthetic())
                         .map(java.lang.reflect.Field::getName).collect(java.util.stream.Collectors.toSet()));
         var file = new MockMultipartFile("file", new byte[]{1}); var preview = new PersonnelImportPreviewRespVO();

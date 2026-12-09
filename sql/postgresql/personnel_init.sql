@@ -11,6 +11,8 @@ BEGIN
     END IF;
 END $$;
 
+DROP TABLE IF EXISTS personnel_certificate_type;
+DROP TABLE IF EXISTS personnel_position_section;
 DROP TABLE IF EXISTS personnel_daily_archive;
 DROP TABLE IF EXISTS personnel_transfer;
 DROP TABLE IF EXISTS personnel_employee;
@@ -39,6 +41,7 @@ CREATE TABLE personnel_employee (
     contract_no varchar(64) NULL,
     position varchar(128) NOT NULL,
     site_manager varchar(64) NULL,
+    certificates varchar(500) NULL,
     employment_status varchar(32) NOT NULL DEFAULT 'ACTIVE' CHECK (employment_status IN ('ACTIVE', 'DEMOBILIZED')),
     duty_status varchar(32) NOT NULL CHECK (duty_status IN ('ON_DUTY_DAY', 'ON_DUTY_NIGHT', 'ON_LEAVE', 'ON_HOLD')),
     shift_arrival_date date NULL,
@@ -120,5 +123,47 @@ CREATE TABLE personnel_daily_archive (
 
 CREATE UNIQUE INDEX uk_pda_date_employee ON personnel_daily_archive (tenant_id, archive_date, employee_id);
 CREATE INDEX idx_pda_date_plant_area ON personnel_daily_archive (tenant_id, archive_date, plant, area);
+
+
+CREATE TABLE personnel_position_section (
+    id bigint NOT NULL PRIMARY KEY,
+    dept_id bigint NOT NULL,
+    position_name varchar(128) NOT NULL,
+    section_code varchar(32) NOT NULL,
+    section_name varchar(64) NOT NULL,
+    section_dept_id bigint NOT NULL,
+    sort integer NOT NULL DEFAULT 0,
+    status smallint NOT NULL DEFAULT 0,
+    remark varchar(500) NULL,
+    creator varchar(64) DEFAULT '',
+    create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updater varchar(64) DEFAULT '',
+    update_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted smallint NOT NULL DEFAULT 0,
+    tenant_id bigint NOT NULL DEFAULT 0
+);
+
+CREATE UNIQUE INDEX uk_pps_dept_position ON personnel_position_section (tenant_id, dept_id, position_name) WHERE deleted = 0;
+CREATE INDEX idx_pps_section_dept ON personnel_position_section (tenant_id, section_dept_id) WHERE deleted = 0;
+
+
+CREATE TABLE personnel_certificate_type (
+    id bigint NOT NULL PRIMARY KEY,
+    code varchar(64) NOT NULL,
+    name varchar(128) NOT NULL,
+    english_name varchar(128) NULL,
+    sort integer NOT NULL DEFAULT 0,
+    status smallint NOT NULL DEFAULT 0,
+    remark varchar(500) NULL,
+    creator varchar(64) DEFAULT '',
+    create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updater varchar(64) DEFAULT '',
+    update_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted smallint NOT NULL DEFAULT 0,
+    tenant_id bigint NOT NULL DEFAULT 0
+);
+
+CREATE UNIQUE INDEX uk_pct_code ON personnel_certificate_type (tenant_id, code) WHERE deleted = 0;
+CREATE UNIQUE INDEX uk_pct_name ON personnel_certificate_type (tenant_id, name) WHERE deleted = 0;
 
 COMMIT;

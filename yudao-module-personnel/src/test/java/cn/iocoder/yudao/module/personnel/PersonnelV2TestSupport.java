@@ -60,26 +60,38 @@ public abstract class PersonnelV2TestSupport extends BaseDbUnitTest {
     @MockitoBean protected PersonnelClock clock;
 
     protected static final LocalDate TODAY = LocalDate.of(2026, 12, 8);
-    // The 50101 尼日尔公司 subtree the import resolves department names in (mock seed).
+    // The 100 尼日尔公司 subtree the import resolves department names in (mock seed).
     protected static final List<DeptRespDTO> SUBTREE_DEPTS = List.of(
-            new DeptRespDTO().setId(50102L).setName("生产部").setParentId(50101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
-            new DeptRespDTO().setId(50103L).setName("管道部").setParentId(50101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
-            new DeptRespDTO().setId(50104L).setName("营地部").setParentId(50101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
-            new DeptRespDTO().setId(50105L).setName("作业部").setParentId(50101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
-            new DeptRespDTO().setId(50106L).setName("承包商").setParentId(50101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
-            new DeptRespDTO().setId(50108L).setName("运行路").setParentId(50102L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
-            new DeptRespDTO().setId(50109L).setName("维护路").setParentId(50102L).setStatus(CommonStatusEnum.ENABLE.getStatus()));
-    // Mock topology: every area accepts the locations the fixtures use; Supervisor defaults to 维护路 50109
-    // (the seed default) while 运行路/维护路 stay allowed, and Engineer defaults to 运行路 50108.
+            new DeptRespDTO().setId(101L).setName("生产部").setParentId(100L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(102L).setName("管道部").setParentId(100L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(118L).setName("营地部").setParentId(100L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(122L).setName("作业部").setParentId(100L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(123L).setName("承包商").setParentId(100L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(103L).setName("管理层").setParentId(101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(106L).setName("运行路").setParentId(101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(112L).setName("维护路").setParentId(101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(120L).setName("电站路").setParentId(101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(121L).setName("工程师路").setParentId(101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(124L).setName("生产支持").setParentId(101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(125L).setName("生产路").setParentId(101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(126L).setName("厂家技服人员").setParentId(101L).setStatus(CommonStatusEnum.ENABLE.getStatus()),
+            new DeptRespDTO().setId(127L).setName("培训路").setParentId(101L).setStatus(CommonStatusEnum.ENABLE.getStatus()));
+    // Mock topology: every area accepts the locations the fixtures use; Supervisor defaults to 维护路 112
+    // (the seed default) while 运行路/维护路 stay allowed, and Engineer defaults to 运行路 106.
     protected static final PersonnelDictTopologyService.TopologySnapshot TOPOLOGY = new PersonnelDictTopologyService.TopologySnapshot(
             List.of("Goumeri", "Sokor", "Jaouro", "Dibeilla", "Koulele", "Niamey").stream()
                     .map(area -> new PersonnelDictTopologyService.AreaTopology(area,
                             "Niamey".equals(area) ? null : "Dibeilla".equals(area) || "Koulele".equals(area) ? "PLANT_2" : "PLANT_1",
                             List.of("CPF", "Office", "Niamey Office"))).toList(),
-            List.of(new PersonnelDictTopologyService.PositionTopology(50102L, "Engineer", 50108L, List.of(50108L, 50109L)),
-                    new PersonnelDictTopologyService.PositionTopology(50102L, "Supervisor", 50109L, List.of(50108L, 50109L))),
-            Set.of(50108L, 50109L),
-            SUBTREE_DEPTS.stream().collect(java.util.stream.Collectors.toMap(DeptRespDTO::getId, dept -> dept)));
+            List.of(new PersonnelDictTopologyService.PositionTopology(101L, "Engineer", 106L, List.of(106L, 112L)),
+                    new PersonnelDictTopologyService.PositionTopology(101L, "Supervisor", 112L, List.of(106L, 112L))),
+            Set.of(106L, 112L),
+            SUBTREE_DEPTS.stream().collect(java.util.stream.Collectors.toMap(DeptRespDTO::getId, dept -> dept)),
+            List.of(
+                    new PersonnelDictTopologyService.CertificateTopology("ELECTRICIAN", "电工证", "Electrician Certificate", 1),
+                    new PersonnelDictTopologyService.CertificateTopology("AGT", "气体检测员证 (AGT)", "Authorized Gas Tester (AGT)", 3),
+                    new PersonnelDictTopologyService.CertificateTopology("H2S", "硫化氢防护证 (H2S)", "H2S Safety Certificate", 4),
+                    new PersonnelDictTopologyService.CertificateTopology("NONE", "无", "None", 12)));
 
     @BeforeEach
     void initialize() {
@@ -98,9 +110,9 @@ public abstract class PersonnelV2TestSupport extends BaseDbUnitTest {
             default -> "PLANT_1";
         });
         when(deptApi.getChildDeptList(anyLong())).thenAnswer(inv ->
-                Objects.equals(inv.getArgument(0), 50101L) ? SUBTREE_DEPTS : List.of());
+                Objects.equals(inv.getArgument(0), 100L) ? SUBTREE_DEPTS : List.of());
         when(deptApi.getParentDeptList(anyLong())).thenReturn(List.of());
-        when(deptApi.getDept(anyLong())).thenAnswer(call -> new DeptRespDTO().setId(call.getArgument(0)).setName("管道部").setParentId(50101L));
+        when(deptApi.getDept(anyLong())).thenAnswer(call -> new DeptRespDTO().setId(call.getArgument(0)).setName("管道部").setParentId(100L));
     }
 
     @AfterEach
@@ -117,7 +129,7 @@ public abstract class PersonnelV2TestSupport extends BaseDbUnitTest {
 
     protected PersonnelEmployeeCreateReqVO request(String number) {
         var req = new PersonnelEmployeeCreateReqVO();
-        req.setDeptId(50103L);
+        req.setDeptId(102L);
         req.setEmployeeNo(number);
         req.setChineseName("张三");
         req.setEnglishName("Zhang San");

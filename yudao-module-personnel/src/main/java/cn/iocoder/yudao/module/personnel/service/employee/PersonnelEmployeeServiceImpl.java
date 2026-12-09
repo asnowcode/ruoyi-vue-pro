@@ -85,6 +85,10 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         accessGuard.assertPermission("personnel:employee:update");
         DataPermissionUtils.executeIgnore(() -> {
             var old = lockEmployee(req.getId());
+            if (EmploymentStatusEnum.DEMOBILIZED.getStatus().equals(old.getEmploymentStatus())
+                    && !scopeResolver.resolve().canDemobilize()) {
+                throw exception(EMPLOYEE_NOT_EXISTS);
+            }
             var update = BeanUtils.toBean(req, PersonnelEmployeeDO.class);
             var topology = topologyService.loadSnapshot();
             // 表单只提交到生产部本身（未选 Section）时保留库内 Section（设计 4.1），并校验其仍被岗位允许
@@ -111,6 +115,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
                     .set(update.getPlant() == null, PersonnelEmployeeDO::getPlant, null)
                     .set(update.getContractNo() == null, PersonnelEmployeeDO::getContractNo, null)
                     .set(update.getSiteManager() == null, PersonnelEmployeeDO::getSiteManager, null)
+                    .set(update.getCertificates() == null, PersonnelEmployeeDO::getCertificates, null)
                     .set(update.getShiftArrivalDate() == null, PersonnelEmployeeDO::getShiftArrivalDate, null)
                     .set(update.getVacationDate() == null, PersonnelEmployeeDO::getVacationDate, null)
                     .set(update.getRemarks() == null, PersonnelEmployeeDO::getRemarks, null));
@@ -123,8 +128,14 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             bizNo = "{{#id}}", success = PERSONNEL_EMPLOYEE_DEMOBILIZE_SUCCESS)
     public void demobilizeEmployee(Long id) {
         accessGuard.assertPermission("personnel:employee:demobilize");
+        accessGuard.assertCanDemobilizeEmployee();
         DataPermissionUtils.executeIgnore(() -> {
             var employee = lockEmployee(id);
+            if (EmploymentStatusEnum.DEMOBILIZED.getStatus().equals(employee.getEmploymentStatus())
+                    && !scopeResolver.resolve().canDemobilize()) {
+                throw exception(EMPLOYEE_NOT_EXISTS);
+            }
+            accessGuard.assertCanDeleteEmployee(employee.getDeptId(), employee.getPlant(), employee.getArea(), employee.getPersonnelType());
             assertNoPending(id);
             if (employee.getUserId() != null) {
                 adminUserApi.disableUserAndRevokeTokens(employee.getUserId());
@@ -140,6 +151,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
             bizNo = "{{#id}}", success = PERSONNEL_EMPLOYEE_REACTIVATE_SUCCESS)
     public void reactivateEmployee(Long id) {
         accessGuard.assertPermission("personnel:employee:reactivate");
+        accessGuard.assertCanDemobilizeEmployee();
         DataPermissionUtils.executeIgnore(() -> {
             lockEmployee(id);
             assertNoPending(id);
@@ -156,6 +168,11 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         accessGuard.assertCanDeleteEmployee();
         DataPermissionUtils.executeIgnore(() -> {
             var employee = lockEmployee(id);
+            if (EmploymentStatusEnum.DEMOBILIZED.getStatus().equals(employee.getEmploymentStatus())
+                    && !scopeResolver.resolve().canDemobilize()) {
+                throw exception(EMPLOYEE_NOT_EXISTS);
+            }
+            accessGuard.assertCanDeleteEmployee(employee.getDeptId(), employee.getPlant(), employee.getArea(), employee.getPersonnelType());
             assertNoPending(id);
             if (employee.getUserId() != null) {
                 adminUserApi.disableUserAndRevokeTokens(employee.getUserId());
@@ -193,6 +210,7 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         employee.setNationality(PersonnelCodeNormalizeUtils.normalizeNationality(employee.getNationality()));
         employee.setCompany(PersonnelCodeNormalizeUtils.normalizeCompany(employee.getCompany()));
         employee.setPhoneNo(PersonnelCodeNormalizeUtils.normalizePhoneNo(employee.getPhoneNo()));
+        employee.setCertificates(topology.normalizeCertificates(employee.getCertificates()));
         if ("Chinese".equals(employee.getNationality()) && StrUtil.isBlank(employee.getChineseName())) {
             throw exception(EMPLOYEE_CHINESE_NAME_REQUIRED);
         }
@@ -221,7 +239,8 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     @Override
     public PersonnelEmployeeDetailRespVO getEmployee(Long id) {
         var employee = employeeMapper.selectById(id);
-        if (employee == null) {
+        if (employee == null || (EmploymentStatusEnum.DEMOBILIZED.getStatus().equals(employee.getEmploymentStatus())
+                && !scopeResolver.resolve().canDemobilize())) {
             throw exception(EMPLOYEE_NOT_EXISTS);
         }
         var response = BeanUtils.toBean(employee, PersonnelEmployeeDetailRespVO.class);
@@ -242,13 +261,48 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
     }
 
     private LambdaQueryWrapper<PersonnelEmployeeDO> rosterQuery(PersonnelEmployeePageReqVO req) {
+        return rosterQuery(req, departments(req.getDeptId()));
+    }
+
+    private LambdaQueryWrapper<PersonnelEmployeeDO> rosterQuery(PersonnelEmployeePageReqVO req, Collection<Long> deptIds) {
         var today = clock.today();
-        var rules = topologyService.getVacationRules();
-        return employeeMapper.rosterQuery(req, departments(req.getDeptId()),
-                req.getMaxAge() == null ? null : today.minusYears(req.getMaxAge() + 1L).plusDays(1),
-                req.getMinAge() == null ? null : today.minusYears(req.getMinAge()),
-                Boolean.TRUE.equals(req.getVacationAlertOnly()) ? chineseCutoff(today, rules) : null,
-                Boolean.TRUE.equals(req.getVacationAlertOnly()) ? today.minusDays(rules.nonChineseDays() - rules.warningLeadDays()) : null);
+        boolean alertOnly = Boolean.TRUE.equals(req.getVacationAlertOnly());
+        var rules = alertOnly ? topologyService.getVacationRules() : null;
+        boolean includeDemobilized = Boolean.TRUE.equals(req.getIncludeDemobilized())
+                && scopeResolver.resolve().canDemobilize();
+        var effectiveReq = resolveCertificateQuery(req);
+        return employeeMapper.rosterQuery(effectiveReq, deptIds,
+                effectiveReq.getMaxAge() == null ? null : today.minusYears(effectiveReq.getMaxAge() + 1L).plusDays(1),
+                effectiveReq.getMinAge() == null ? null : today.minusYears(effectiveReq.getMinAge()),
+                alertOnly ? chineseCutoff(today, rules) : null,
+                alertOnly ? today.minusDays(rules.nonChineseDays() - rules.warningLeadDays()) : null,
+                includeDemobilized);
+    }
+
+    private PersonnelEmployeePageReqVO resolveCertificateQuery(PersonnelEmployeePageReqVO req) {
+        String raw = StrUtil.trimToNull(req.getCertificate());
+        if (raw == null || "NONE".equalsIgnoreCase(raw) || "无".equals(raw)) {
+            return req;
+        }
+        List<PersonnelDictTopologyService.CertificateTopology> certs = topologyService.getCertificates();
+        if (certs == null || certs.isEmpty()) {
+            return req;
+        }
+        String normalizedRaw = raw.replace("₂", "2").replace('（', '(').replace('）', ')')
+                .replaceAll("[\\s\\p{Z}]+", "").toLowerCase(Locale.ROOT);
+        for (var cert : certs) {
+            String nCode = cert.code() == null ? "" : cert.code().toLowerCase(Locale.ROOT);
+            String nName = cert.name() == null ? "" : cert.name().replace("₂", "2").replace('（', '(').replace('）', ')')
+                    .replaceAll("[\\s\\p{Z}]+", "").toLowerCase(Locale.ROOT);
+            String nEng = cert.englishName() == null ? "" : cert.englishName().replace("₂", "2").replace('（', '(').replace('）', ')')
+                    .replaceAll("[\\s\\p{Z}]+", "").toLowerCase(Locale.ROOT);
+            if (normalizedRaw.equals(nCode) || normalizedRaw.equals(nName) || (!nEng.isEmpty() && normalizedRaw.equals(nEng))) {
+                var copy = BeanUtils.toBean(req, PersonnelEmployeePageReqVO.class);
+                copy.setCertificate("NONE".equalsIgnoreCase(cert.code()) ? "NONE" : cert.name());
+                return copy;
+            }
+        }
+        return req;
     }
 
     /**
@@ -309,28 +363,76 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
         req.setDeptId(deptId);
         req.setPlant(plant);
         req.setArea(area);
-        var query = rosterQuery(req);
+        var deptIds = departments(deptId);
+        var query = rosterQuery(req, deptIds);
         var stats = employeeMapper.selectSummaryStats(query);
         var result = new PersonnelSummaryRespVO();
         var plants = new LinkedHashMap<String, PersonnelSummaryRespVO.Group>();
+        var areas = new LinkedHashMap<String, PersonnelSummaryRespVO.Group>();
+        var sections = new ArrayList<PersonnelSummaryRespVO.Group>();
+        var deptNames = new HashMap<Long, String>();
+        DataPermissionUtils.executeIgnore(() -> {
+            var subtree = deptApi.getChildDeptList(PersonnelScopeResolver.ORG_ROOT_DEPT_ID);
+            if (subtree != null) {
+                for (var d : subtree) {
+                    if (d != null && d.getId() != null) {
+                        deptNames.putIfAbsent(d.getId(), d.getName());
+                    }
+                }
+            }
+        });
         for (var stat : stats) {
             result.setOnDutyCount(result.getOnDutyCount() + stat.getOnDutyCount());
+            result.setOnDutyChineseCount(result.getOnDutyChineseCount() + stat.getOnDutyChineseCount());
+            result.setOnDutyNigerienCount(result.getOnDutyNigerienCount() + stat.getOnDutyNigerienCount());
+            result.setOnDutyInternationalCount(result.getOnDutyInternationalCount() + stat.getOnDutyInternationalCount());
+            result.setOnLeaveCount(result.getOnLeaveCount() + stat.getOnLeaveCount());
+            result.setOnLeaveChineseCount(result.getOnLeaveChineseCount() + stat.getOnLeaveChineseCount());
+            result.setOnLeaveNigerienCount(result.getOnLeaveNigerienCount() + stat.getOnLeaveNigerienCount());
+            result.setOnLeaveInternationalCount(result.getOnLeaveInternationalCount() + stat.getOnLeaveInternationalCount());
+            result.setOnHoldCount(result.getOnHoldCount() + stat.getOnHoldCount());
             result.setTotalActiveCount(result.getTotalActiveCount() + stat.getTotalActiveCount());
-            var group = BeanUtils.toBean(stat, PersonnelSummaryRespVO.Group.class);
-            result.getAreas().add(group);
+
+            var sectionGroup = BeanUtils.toBean(stat, PersonnelSummaryRespVO.Group.class);
+            if (stat.getDeptId() != null) {
+                sectionGroup.setSectionName(deptNames.computeIfAbsent(stat.getDeptId(), id -> DataPermissionUtils.executeIgnore(() -> {
+                    var dept = deptApi.getDept(id);
+                    return dept == null ? "" : dept.getName();
+                })));
+            }
+            sections.add(sectionGroup);
+
+            String areaKey = (stat.getPlant() == null ? "" : stat.getPlant()) + "|" + (stat.getArea() == null ? "" : stat.getArea());
+            var areaGroup = areas.computeIfAbsent(areaKey, key -> {
+                var value = new PersonnelSummaryRespVO.Group();
+                value.setPlant(stat.getPlant());
+                value.setArea(stat.getArea());
+                return value;
+            });
+            accumulateSummaryGroup(areaGroup, stat);
+
             var plantGroup = plants.computeIfAbsent(stat.getPlant(), key -> {
                 var value = new PersonnelSummaryRespVO.Group();
                 value.setPlant(key);
                 return value;
             });
-            plantGroup.setOnDutyCount(plantGroup.getOnDutyCount() + stat.getOnDutyCount());
-            plantGroup.setTotalActiveCount(plantGroup.getTotalActiveCount() + stat.getTotalActiveCount());
+            accumulateSummaryGroup(plantGroup, stat);
         }
-        result.setPlants(new ArrayList<>(plants.values()));
+        var plantList = new ArrayList<>(plants.values());
+        plantList.sort(Comparator.comparingInt(g -> plantOrder(g.getPlant())));
+        var areaList = new ArrayList<>(areas.values());
+        areaList.sort(Comparator.comparingInt((PersonnelSummaryRespVO.Group g) -> plantOrder(g.getPlant()))
+                .thenComparingInt(g -> areaOrder(g.getArea()))
+                .thenComparing(g -> Objects.toString(g.getArea(), "")));
+        sections.sort(Comparator.comparingInt((PersonnelSummaryRespVO.Group g) -> plantOrder(g.getPlant()))
+                .thenComparingInt(g -> areaOrder(g.getArea()))
+                .thenComparing(g -> g.getDeptId() == null ? Long.MAX_VALUE : g.getDeptId()));
+        result.setPlants(plantList);
+        result.setAreas(areaList);
+        result.setSections(sections);
         // 计数按动迁矩阵可见性统计（转入目标片区的滞留单员工仍在源片区，不得按花名册过滤后的员工清单算），
         // 并行于 scopedQuery 的员工子查询，须避开花名册数据权限规则的改写
         var scope = scopeResolver.resolve();
-        var deptIds = departments(deptId);
         DataPermissionUtils.executeIgnore(() -> {
             result.setPendingTransferCount(transferMapper.selectScopedPendingCount(plant, area, deptIds,
                     SecurityFrameworkUtils.getLoginUserId(), scope, null));
@@ -338,6 +440,30 @@ public class PersonnelEmployeeServiceImpl implements PersonnelEmployeeService {
                     SecurityFrameworkUtils.getLoginUserId(), scope, clock.now().minusHours(48)));
         });
         return result;
+    }
+
+    private void accumulateSummaryGroup(PersonnelSummaryRespVO.Group target, PersonnelEmployeeMapper.SummaryStat stat) {
+        target.setOnDutyCount(target.getOnDutyCount() + stat.getOnDutyCount());
+        target.setOnDutyChineseCount(target.getOnDutyChineseCount() + stat.getOnDutyChineseCount());
+        target.setOnDutyNigerienCount(target.getOnDutyNigerienCount() + stat.getOnDutyNigerienCount());
+        target.setOnDutyInternationalCount(target.getOnDutyInternationalCount() + stat.getOnDutyInternationalCount());
+        target.setOnLeaveCount(target.getOnLeaveCount() + stat.getOnLeaveCount());
+        target.setOnLeaveChineseCount(target.getOnLeaveChineseCount() + stat.getOnLeaveChineseCount());
+        target.setOnLeaveNigerienCount(target.getOnLeaveNigerienCount() + stat.getOnLeaveNigerienCount());
+        target.setOnLeaveInternationalCount(target.getOnLeaveInternationalCount() + stat.getOnLeaveInternationalCount());
+        target.setOnHoldCount(target.getOnHoldCount() + stat.getOnHoldCount());
+        target.setTotalActiveCount(target.getTotalActiveCount() + stat.getTotalActiveCount());
+    }
+
+    private int plantOrder(String plant) {
+        if ("PLANT_1".equals(plant)) return 0;
+        if ("PLANT_2".equals(plant)) return 1;
+        return 2;
+    }
+
+    private int areaOrder(String area) {
+        int idx = PersonnelScopeResolver.AREAS.indexOf(area);
+        return idx >= 0 ? idx : PersonnelScopeResolver.AREAS.size();
     }
 
     @Override
