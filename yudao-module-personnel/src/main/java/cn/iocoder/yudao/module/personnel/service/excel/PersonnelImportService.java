@@ -1,17 +1,10 @@
 package cn.iocoder.yudao.module.personnel.service.excel;
 
-import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelImportCommitReqVO;
-import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelImportCommitRespVO;
-import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelImportPreviewRespVO;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotNull;
+import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.*;
 import org.springframework.web.multipart.MultipartFile;
-
 import java.io.IOException;
 
 public interface PersonnelImportService {
-    PersonnelImportPreviewRespVO previewImport(MultipartFile file, String templateType, Long defaultDeptId) throws IOException;
-
-    PersonnelImportCommitRespVO commitImport(MultipartFile file, String templateType, Long defaultDeptId,
-                                             @Valid @NotNull PersonnelImportCommitReqVO payload) throws IOException;
+    PersonnelImportPreviewRespVO previewImport(MultipartFile file) throws IOException;
+    PersonnelImportCommitRespVO commitImport(MultipartFile file, String expectedFileSha256) throws IOException;
 }

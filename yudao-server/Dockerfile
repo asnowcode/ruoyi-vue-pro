@@ -3,7 +3,9 @@
 FROM eclipse-temurin:25-jre
 
 ## 创建目录，并使用它作为工作目录
-RUN mkdir -p /yudao-server
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-noto-cjk fontconfig \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /yudao-server
 WORKDIR /yudao-server
 ## 将后端项目的 Jar 文件，复制到镜像中
 COPY ./target/yudao-server.jar app.jar

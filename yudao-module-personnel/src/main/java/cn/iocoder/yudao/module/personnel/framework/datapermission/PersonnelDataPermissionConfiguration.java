@@ -1,6 +1,6 @@
 package cn.iocoder.yudao.module.personnel.framework.datapermission;
 
-import cn.iocoder.yudao.framework.common.biz.system.permission.PermissionCommonApi;
+import cn.iocoder.yudao.module.personnel.service.security.PersonnelScopeResolver;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -8,8 +8,8 @@ import org.springframework.context.annotation.Configuration;
 public class PersonnelDataPermissionConfiguration {
 
     @Bean
-    public PersonnelDataPermissionRule personnelDataPermissionRule(PermissionCommonApi permissionApi) {
-        return new PersonnelDataPermissionRule(permissionApi);
+    public PersonnelDataPermissionRule personnelDataPermissionRule(PersonnelScopeResolver scopeResolver) {
+        return new PersonnelDataPermissionRule(scopeResolver);
     }
 
 }

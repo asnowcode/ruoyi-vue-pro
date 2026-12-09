@@ -1,62 +1,78 @@
 package cn.iocoder.yudao.module.personnel.service.excel;
 
-import cn.iocoder.yudao.module.personnel.service.excel.adapter.CnpcCnReportExcelAdapter;
 import cn.iocoder.yudao.module.personnel.service.excel.adapter.RosterGeneralExcelAdapter;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-
 import java.util.Map;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 class PersonnelExcelAdapterTest {
-
     @Test
-    void rosterRecognizesWhitespaceAndAsciiCaseInHeadersAndValues() {
+    void normalizesLeadingStarsAndBothLanguages() {
+        assertEquals("nationality", RosterGeneralExcelAdapter.normalizeHeader("  *Nationality  "));
         var adapter = new RosterGeneralExcelAdapter();
-        assertTrue(adapter.isHeader(Map.of(0, " nationality ", 1, " ENGLISH\t  NAME ")));
-        var employee = adapter.adapt(Map.of(" nationality ", "CN", " ENGLISH\t  NAME ", "Alice",
-                " passport no. ", "P1", " overseas   security training ", "Passed"));
-        assertEquals("Chinese", employee.getNationality());
-        assertEquals("Alice", employee.getEnglishName());
-        assertEquals("P1", employee.getPassportNo());
-        assertEquals("Passed", employee.getOverseasSecurityTraining());
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"Status", "Duty Status", "排班/当班状态", " duty   status "})
-    void rosterNormalizesDutyAliasesAndPreservesPhoneAndFreeTextUniformSize(String header) {
-        var employee = new RosterGeneralExcelAdapter().adapt(Map.of(header, "休假中",
-                "Phone No.", "+227 90 12 34 56", "Uniform Size", "175 / XL (custom)"));
-
-        assertEquals("ON_LEAVE", employee.getDutyStatus());
-        assertEquals("+227 90 12 34 56", employee.getPhoneNo());
-        assertEquals("175 / XL (custom)", employee.getUniformSize());
+        assertTrue(adapter.isHeader(Map.of(0, "*国籍", 1, "*英文姓名")));
+        assertTrue(adapter.isHeader(Map.of(0, "*Nationality", 1, "*English Name")));
+        var row = adapter.adapt(Map.of("*Employee No.", "E1", "*Passport No. / ID No.", "P1", "*Phone No. (Default +227)", "12345678",
+                "*Personnel Type", "OWN_DIRECT", "Age (Auto)", "invalid ignored formula", "本次航班到达日期", "2026-12-08"));
+        assertEquals("P1", row.getPassportNo()); assertEquals("12345678", row.getPhoneNo());
+        assertEquals("OWN_DIRECT", row.getPersonnelType()); assertEquals(java.time.LocalDate.of(2026, 12, 8), row.getShiftArrivalDate());
     }
 
     @Test
-    void dutySpecificHeaderTakesPrecedenceOverLegacyStatus() {
+    void rejectsUnknownSexBloodAndDutyAndInvalidDates() {
+        assertThrows(IllegalArgumentException.class, () -> RosterGeneralExcelAdapter.sex("0"));
+        assertThrows(IllegalArgumentException.class, () -> RosterGeneralExcelAdapter.bloodType("A+"));
+        assertThrows(IllegalArgumentException.class, () -> new RosterGeneralExcelAdapter().adapt(Map.of("*Duty Status", "oops")));
+        assertThrows(java.time.DateTimeException.class, () -> RosterGeneralExcelAdapter.date("2026-02-30"));
+    }
+
+    @Test
+    void normalizesChineseAndBilingualPersonnelTypeLabels() {
         var adapter = new RosterGeneralExcelAdapter();
-        assertEquals("STANDBY", adapter.adapt(Map.of("Duty Status", "待命", "Status", "当班")).getDutyStatus());
-        assertEquals("ON_DUTY", adapter.adapt(Map.of("Duty Status", " ", "Status", "当班")).getDutyStatus());
+        assertEquals("OWN_DIRECT", adapter.adapt(Map.of("*人员类别", "自有/直编")).getPersonnelType());
+        assertEquals("OWN_DIRECT", adapter.adapt(Map.of("*人员类别", "自有直管")).getPersonnelType());
+        assertEquals("OWN_DIRECT", adapter.adapt(Map.of("*Personnel Type", "own_direct")).getPersonnelType());
+        assertEquals("DEPT_MANAGED_CONTRACTOR", adapter.adapt(Map.of("*人员类别", "部门直管承包商")).getPersonnelType());
+        assertEquals("PURE_CONTRACTOR", adapter.adapt(Map.of("*人员类别", "纯承包商/属地管理")).getPersonnelType());
+        assertEquals("PURE_CONTRACTOR", adapter.adapt(Map.of("*人员类别", "纯承包商")).getPersonnelType());
+        assertEquals("UNKNOWN_TYPE", adapter.adapt(Map.of("*人员类别", "UNKNOWN_TYPE")).getPersonnelType());
     }
 
     @Test
-    void valueLookupKeepsAliasOrderAndSkipsBlankValues() {
-        assertEquals("First", RosterGeneralExcelAdapter.value(
-                Map.of(" living camp ", "First", "LivingCamp", "Second"), "Living Camp", "LivingCamp"));
-        assertEquals("Second", RosterGeneralExcelAdapter.value(
-                Map.of(" living camp ", " ", "LivingCamp", "Second"), "Living Camp", "LivingCamp"));
-    }
+    void parsesAllThreeHundredFortyRowsFromRosterFixture() throws Exception {
+        var adapter = new RosterGeneralExcelAdapter();
+        var headers = new java.util.LinkedHashMap<Integer, java.util.List<String>>();
+        var employees = new java.util.ArrayList<cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO>();
+        try (var stream = getClass().getResourceAsStream("/excel/roster_production_340.xlsx")) {
+            assertNotNull(stream, "roster_v2_340.xlsx fixture must exist");
+            org.apache.fesod.sheet.FesodSheet.read(stream, new org.apache.fesod.sheet.read.listener.ReadListener<Map<Integer, String>>() {
+                private int headerRows;
 
-    @Test
-    void headerNormalizationDoesNotAddAliasesOrChangeChinesePunctuation() {
-        assertFalse(new RosterGeneralExcelAdapter().isHeader(Map.of(0, "Nationality", 1, "EnglishName")));
-        assertNull(new RosterGeneralExcelAdapter().adapt(Map.of("Passport Number", "P1")).getPassportNo());
-        var adapter = new CnpcCnReportExcelAdapter();
-        assertTrue(adapter.isHeader(Map.of(0, " " + CnpcCnReportExcelAdapter.ATTRIBUTE + "\t", 1, " *身份证号码 ")));
-        assertFalse(adapter.isHeader(Map.of(0, CnpcCnReportExcelAdapter.ATTRIBUTE.replace('）', ')'), 1, "*身份证号码")));
-        assertNull(adapter.adaptProfile(Map.of("部门名称", "Production", "*人员是否在项目所在国家", "否")).getDepartmentName());
+                @Override
+                public void invoke(Map<Integer, String> cells, org.apache.fesod.sheet.context.AnalysisContext context) {
+                    if (cells.values().stream().allMatch(cn.hutool.core.util.StrUtil::isBlank)) {
+                        return;
+                    }
+                    if (headerRows < 2 && adapter.isHeader(cells)) {
+                        cells.forEach((col, name) -> headers.computeIfAbsent(col, k -> new java.util.ArrayList<>()).add(name));
+                        headerRows++;
+                        return;
+                    }
+                    var raw = new java.util.LinkedHashMap<String, String>();
+                    headers.forEach((col, names) -> names.forEach(name -> raw.put(name, cells.get(col))));
+                    employees.add(adapter.adapt(raw));
+                }
+
+                @Override
+                public void doAfterAllAnalysed(org.apache.fesod.sheet.context.AnalysisContext context) { }
+            }).autoCloseStream(true).headRowNumber(0).sheet().doRead();
+        }
+        assertEquals(25, headers.size());
+        assertEquals(340, employees.size());
+        assertEquals(java.util.Set.of("Goumeri", "Sokor", "Jaouro", "Dibeilla", "Koulele", "Niamey"),
+                employees.stream().map(e -> e.getArea()).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(java.util.Set.of("ON_DUTY_DAY", "ON_DUTY_NIGHT", "ON_LEAVE", "ON_HOLD"),
+                employees.stream().map(e -> e.getDutyStatus()).collect(java.util.stream.Collectors.toSet()));
+        assertTrue(employees.stream().anyMatch(e -> "Chinese".equals(e.getNationality()) && e.getPassportNo() != null));
     }
 }

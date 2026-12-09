@@ -1,4 +1,6 @@
 spring:
+  jackson:
+    time-zone: Africa/Niamey
   application:
     name: yudao-server
 
@@ -288,6 +290,8 @@ yudao:
 --- #################### 芋道相关配置 ####################
 
 yudao:
+  job:
+    time-zone: Africa/Niamey
   info:
     version: 1.0.0
     base-package: cn.iocoder.yudao

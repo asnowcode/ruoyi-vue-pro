@@ -4,6 +4,9 @@ import cn.iocoder.yudao.framework.quartz.core.enums.JobDataKeyEnum;
 import cn.iocoder.yudao.framework.quartz.core.handler.JobHandlerInvoker;
 import org.quartz.*;
 
+import java.time.ZoneId;
+import java.util.TimeZone;
+
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.NOT_IMPLEMENTED;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
 
@@ -22,8 +25,16 @@ public class SchedulerManager {
 
     private final Scheduler scheduler;
 
+    private final TimeZone timeZone;
+
     public SchedulerManager(Scheduler scheduler) {
+        this(scheduler, "");
+    }
+
+    public SchedulerManager(Scheduler scheduler, String jobTimeZone) {
         this.scheduler = scheduler;
+        this.timeZone = jobTimeZone == null || jobTimeZone.isBlank() ? TimeZone.getDefault()
+                : TimeZone.getTimeZone(ZoneId.of(jobTimeZone));
     }
 
     /**
@@ -133,7 +144,7 @@ public class SchedulerManager {
                                  Integer retryCount, Integer retryInterval) {
         return TriggerBuilder.newTrigger()
                 .withIdentity(jobHandlerName)
-                .withSchedule(CronScheduleBuilder.cronSchedule(cronExpression))
+                .withSchedule(CronScheduleBuilder.cronSchedule(cronExpression).inTimeZone(this.timeZone))
                 .usingJobData(JobDataKeyEnum.JOB_HANDLER_PARAM.name(), jobHandlerParam)
                 .usingJobData(JobDataKeyEnum.JOB_RETRY_COUNT.name(), retryCount)
                 .usingJobData(JobDataKeyEnum.JOB_RETRY_INTERVAL.name(), retryInterval)

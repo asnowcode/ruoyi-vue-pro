@@ -4,6 +4,8 @@ server:
 --- #################### 数据库相关配置 ####################
 
 spring:
+  jackson:
+    time-zone: Africa/Niamey
   autoconfigure:
     # noinspection SpringBootApplicationYaml
     exclude:
@@ -59,12 +61,12 @@ spring:
       primary: master
       datasource:
         master:
-          url: jdbc:postgresql://127.0.0.1:15432/ruoyi-vue-pro # PostgreSQL 连接
+          url: jdbc:postgresql://127.0.0.1:15432/ruoyi-vue-pro?options=-c%20TimeZone=Africa/Niamey # PostgreSQL 连接
           username: yudao
           password: ${PG_PASSWORD:change_me}
         slave: # 模拟从库，可根据自己需要修改
           lazy: true # 开启懒加载，保证启动速度
-          url: jdbc:postgresql://127.0.0.1:15432/ruoyi-vue-pro # PostgreSQL 连接
+          url: jdbc:postgresql://127.0.0.1:15432/ruoyi-vue-pro?options=-c%20TimeZone=Africa/Niamey # PostgreSQL 连接
           username: yudao
           password: ${PG_PASSWORD:change_me}
 #        tdengine: # IoT 数据库（需要 IoT 物联网，且 yudao.iot.storage.type 为 tdengine 再开启噢！）
@@ -214,6 +216,8 @@ wx: # 参见 https://github.com/Wechat-Group/WxJava/blob/develop/spring-boot-sta
 
 # 芋道配置项，设置当前项目所有自定义的配置
 yudao:
+  job:
+    time-zone: Africa/Niamey
   captcha:
     enable: false # 开发阶段关闭图片验证码，与前端保持一致
   pay:

@@ -1,62 +1,97 @@
--- H2 does not support the partial unique indexes in personnel_init.sql.
+-- PostgreSQL partial indexes are verified separately; H2 uses the same columns and CHECK constraints.
 CREATE TABLE IF NOT EXISTS personnel_employee (
-    id                          bigint       NOT NULL PRIMARY KEY,
-
-    user_id                     bigint       NULL,
-    dept_id                     bigint       NOT NULL,
-    post_id                     bigint       NULL,
-    site_manager_user_id        bigint       NULL,
-
-    chinese_name                varchar(64)  NULL,
-    english_name                varchar(128) NULL,
-    sex                         smallint     NOT NULL DEFAULT 0,
-    birth_date                  date         NULL,
-    blood_type                  varchar(16)  NULL,
-    china_id_no                 varchar(32)  NULL,
-    local_id_no                 varchar(64)  NULL,
-
-    employee_no                 varchar(64)  NULL,
-    nationality                 varchar(64)  NOT NULL,
-    passport_no                 varchar(64)  NULL,
-    passport_end_date           date         NULL,
-    phone_no                    varchar(32)  NULL,
-    email                       varchar(100) NULL,
-    plant                       varchar(32)  NULL,
-    area                        varchar(64)  NULL,
-    company                     varchar(128) NULL,
-    contractor                  varchar(128) NULL,
-    contract_no                 varchar(64)  NULL,
-    position                    varchar(128) NULL,
-    site_manager                varchar(64)  NULL,
-
-    employment_status           varchar(32)  NOT NULL DEFAULT 'ACTIVE',
-    duty_status                 varchar(32)  NULL,
-    shift_arrival_date          date         NULL,
-    vacation_date               date         NULL,
-    work_location               varchar(128) NULL,
-    living_camp                 varchar(128) NULL,
-
-    medical_checkup             varchar(64)  NULL,
-    overseas_security_training  varchar(64)  NULL,
-    niger_work_approval_status  varchar(64)  NULL,
-    uniform_size                varchar(32)  NULL,
-    remarks                     text         NULL,
-
-    creator                     varchar(64)  DEFAULT '',
-    create_time                 timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updater                     varchar(64)  DEFAULT '',
-    update_time                 timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    deleted                     bit          NOT NULL DEFAULT FALSE,
-    tenant_id                   bigint       NOT NULL DEFAULT 0,
-
-    CONSTRAINT chk_pe_sex               CHECK (sex IN (0, 1, 2)),
-    CONSTRAINT chk_pe_emp_status        CHECK (employment_status IN ('ACTIVE', 'DEMOBILIZED')),
-    CONSTRAINT chk_pe_nationality_blank CHECK (TRIM(nationality) <> ''),
-    CONSTRAINT chk_pe_employee_no_blank CHECK (employee_no IS NULL OR TRIM(employee_no) <> ''),
-    CONSTRAINT chk_pe_china_id_blank    CHECK (china_id_no IS NULL OR TRIM(china_id_no) <> ''),
-    CONSTRAINT chk_pe_local_id_blank    CHECK (local_id_no IS NULL OR TRIM(local_id_no) <> ''),
-    CONSTRAINT chk_pe_passport_blank    CHECK (passport_no IS NULL OR TRIM(passport_no) <> '')
+    id bigint NOT NULL PRIMARY KEY,
+    user_id bigint NULL,
+    dept_id bigint NOT NULL,
+    post_id bigint NULL,
+    employee_no varchar(64) NOT NULL,
+    chinese_name varchar(64) NULL,
+    english_name varchar(128) NOT NULL,
+    sex smallint NOT NULL CHECK (sex IN (1, 2)),
+    birth_date date NOT NULL,
+    blood_type varchar(16) NULL,
+    nationality varchar(64) NOT NULL,
+    passport_no varchar(64) NOT NULL,
+    passport_end_date date NULL,
+    phone_no varchar(32) NOT NULL,
+    email varchar(100) NOT NULL,
+    plant varchar(32) NULL CHECK (plant IS NULL OR plant IN ('PLANT_1', 'PLANT_2')),
+    area varchar(64) NOT NULL CHECK (area IN ('Goumeri', 'Sokor', 'Jaouro', 'Dibeilla', 'Koulele', 'Niamey')),
+    work_location varchar(128) NOT NULL,
+    company varchar(128) NOT NULL,
+    personnel_type varchar(32) NOT NULL CHECK (personnel_type IN ('OWN_DIRECT', 'DEPT_MANAGED_CONTRACTOR', 'PURE_CONTRACTOR')),
+    contract_no varchar(64) NULL,
+    position varchar(128) NOT NULL,
+    site_manager varchar(64) NULL,
+    certificates varchar(500) NULL,
+    employment_status varchar(32) NOT NULL DEFAULT 'ACTIVE' CHECK (employment_status IN ('ACTIVE', 'DEMOBILIZED')),
+    duty_status varchar(32) NOT NULL CHECK (duty_status IN ('ON_DUTY_DAY', 'ON_DUTY_NIGHT', 'ON_LEAVE', 'ON_HOLD')),
+    shift_arrival_date date NULL,
+    vacation_date date NULL,
+    remarks text NULL,
+    creator varchar(64) DEFAULT '',
+    create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updater varchar(64) DEFAULT '',
+    update_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted smallint NOT NULL DEFAULT 0,
+    tenant_id bigint NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS personnel_transfer (
+    id bigint NOT NULL PRIMARY KEY,
+    batch_no varchar(64) NOT NULL,
+    employee_id bigint NOT NULL,
+    employee_no varchar(64) NOT NULL,
+    employee_name varchar(128) NOT NULL,
+    source_area varchar(64) NOT NULL,
+    source_plant varchar(32) NULL,
+    source_work_location varchar(128) NOT NULL,
+    target_area varchar(64) NOT NULL,
+    target_plant varchar(32) NULL,
+    target_work_location varchar(128) NOT NULL,
+    reason varchar(500) NOT NULL,
+    status varchar(32) NOT NULL CHECK (status IN ('PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED')),
+    initiator_user_id bigint NOT NULL,
+    receiver_user_id bigint NULL,
+    reject_reason varchar(500) NULL,
+    handled_at timestamp NULL,
+    creator varchar(64) DEFAULT '',
+    create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updater varchar(64) DEFAULT '',
+    update_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted smallint NOT NULL DEFAULT 0,
+    tenant_id bigint NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS personnel_daily_archive (
+    id bigint NOT NULL PRIMARY KEY,
+    archive_date date NOT NULL,
+    employee_id bigint NOT NULL,
+    employee_no varchar(64) NOT NULL,
+    chinese_name varchar(64) NULL,
+    english_name varchar(128) NOT NULL,
+    dept_id bigint NOT NULL,
+    department_name varchar(64) NOT NULL,
+    section_name varchar(64) NULL,
+    plant varchar(32) NULL,
+    area varchar(64) NOT NULL,
+    work_location varchar(128) NOT NULL,
+    company varchar(128) NOT NULL,
+    personnel_type varchar(32) NOT NULL,
+    position varchar(128) NOT NULL,
+    nationality varchar(64) NOT NULL,
+    sex smallint NOT NULL,
+    age_on_date smallint NOT NULL,
+    duty_status varchar(32) NOT NULL,
+    employment_status varchar(32) NOT NULL,
+    shift_arrival_date date NULL,
+    vacation_date date NULL,
+    captured_at timestamp NOT NULL,
+    is_late boolean NOT NULL DEFAULT false,
+    tenant_id bigint NOT NULL DEFAULT 0
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_pda_date_employee ON personnel_daily_archive (tenant_id, archive_date, employee_id);
 
 CREATE TABLE IF NOT EXISTS personnel_employee_cn_profile (
     id                          bigint       NOT NULL PRIMARY KEY,
@@ -97,43 +132,36 @@ CREATE TABLE IF NOT EXISTS personnel_employee_cn_profile (
     CONSTRAINT chk_pecp_in_country_camp     CHECK (NOT is_in_project_country OR (reported_camp_name IS NOT NULL AND TRIM(reported_camp_name) <> ''))
 );
 
-CREATE TABLE IF NOT EXISTS personnel_employee_visa_permit (
-    id                          bigint       NOT NULL PRIMARY KEY,
-    employee_id                 bigint       NOT NULL,
+CREATE TABLE IF NOT EXISTS personnel_position_section (
+    id bigint NOT NULL PRIMARY KEY,
+    dept_id bigint NOT NULL,
+    position_name varchar(128) NOT NULL,
+    section_code varchar(32) NOT NULL,
+    section_name varchar(64) NOT NULL,
+    section_dept_id bigint NOT NULL,
+    sort integer NOT NULL DEFAULT 0,
+    status smallint NOT NULL DEFAULT 0,
+    remark varchar(500) NULL,
+    creator varchar(64) DEFAULT '',
+    create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updater varchar(64) DEFAULT '',
+    update_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted smallint NOT NULL DEFAULT 0,
+    tenant_id bigint NOT NULL DEFAULT 0
+);
 
-    permit_category             varchar(32)  NOT NULL,
-    permit_sub_type             varchar(64)  NULL,
-    permit_no                   varchar(64)  NULL,
-    passport_no_snapshot        varchar(64)  NULL,
-    issuing_country             varchar(64)  NOT NULL DEFAULT 'Niger',
-    issuing_authority           varchar(128) NULL,
-
-    process_status              varchar(32)  NOT NULL DEFAULT 'VALID',
-    is_current                  boolean      NOT NULL DEFAULT TRUE,
-    application_date            date         NULL,
-    issue_date                  date         NULL,
-    effective_date              date         NULL,
-    expiry_date                 date         NULL,
-    entry_type                  varchar(32)  NULL,
-    max_stay_days               integer      NULL,
-
-    last_alert_threshold        integer      NULL,
-    attachment_url              varchar(512) NULL,
-    remarks                     text         NULL,
-
-    creator                     varchar(64)  DEFAULT '',
-    create_time                 timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updater                     varchar(64)  DEFAULT '',
-    update_time                 timestamp    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    deleted                     bit          NOT NULL DEFAULT FALSE,
-    tenant_id                   bigint       NOT NULL DEFAULT 0,
-
-    CONSTRAINT chk_pevp_category
-        CHECK (permit_category IN ('ENTRY_VISA', 'RESIDENCE_PERMIT', 'WORK_PERMIT')),
-    CONSTRAINT chk_pevp_status
-        CHECK (process_status IN ('APPLYING', 'VALID', 'EXPIRING', 'EXPIRED', 'CANCELLED')),
-    CONSTRAINT chk_pevp_entry_type
-        CHECK (entry_type IS NULL OR entry_type IN ('SINGLE', 'DOUBLE', 'MULTIPLE')),
-    CONSTRAINT chk_pevp_permit_no_blank
-        CHECK (permit_no IS NULL OR TRIM(permit_no) <> '')
+CREATE TABLE IF NOT EXISTS personnel_certificate_type (
+    id bigint NOT NULL PRIMARY KEY,
+    code varchar(64) NOT NULL,
+    name varchar(128) NOT NULL,
+    english_name varchar(128) NULL,
+    sort integer NOT NULL DEFAULT 0,
+    status smallint NOT NULL DEFAULT 0,
+    remark varchar(500) NULL,
+    creator varchar(64) DEFAULT '',
+    create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updater varchar(64) DEFAULT '',
+    update_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted smallint NOT NULL DEFAULT 0,
+    tenant_id bigint NOT NULL DEFAULT 0
 );

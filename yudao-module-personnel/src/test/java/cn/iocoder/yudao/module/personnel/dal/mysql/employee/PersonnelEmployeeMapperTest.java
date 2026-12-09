@@ -1,258 +1,100 @@
 package cn.iocoder.yudao.module.personnel.dal.mysql.employee;
 
-import cn.iocoder.yudao.framework.mybatis.core.util.MyBatisUtils;
+import cn.iocoder.yudao.module.personnel.PersonnelV2TestSupport;
 import cn.iocoder.yudao.module.personnel.controller.admin.employee.vo.PersonnelEmployeePageReqVO;
-import cn.iocoder.yudao.framework.tenant.config.TenantProperties;
-import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
-import cn.iocoder.yudao.framework.tenant.core.db.TenantDatabaseInterceptor;
-import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
-import cn.iocoder.yudao.module.personnel.dal.dataobject.cnprofile.PersonnelEmployeeCnProfileDO;
+import cn.iocoder.yudao.module.personnel.dal.dataobject.archive.PersonnelDailyArchiveDO;
 import cn.iocoder.yudao.module.personnel.dal.dataobject.employee.PersonnelEmployeeDO;
-import cn.iocoder.yudao.module.personnel.dal.dataobject.visa.PersonnelEmployeeVisaPermitDO;
-import cn.iocoder.yudao.module.personnel.dal.mysql.cnprofile.PersonnelEmployeeCnProfileMapper;
-import cn.iocoder.yudao.module.personnel.dal.mysql.visa.PersonnelEmployeeVisaPermitMapper;
-import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
-import com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerInterceptor;
-import jakarta.annotation.Resource;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullAndEmptySource;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Lazy;
-
-import java.time.LocalDate;
 import java.util.List;
-
+import java.time.LocalDate;
 import static org.junit.jupiter.api.Assertions.*;
 
-@Import(PersonnelEmployeeMapperTest.TenantTestConfiguration.class)
-class PersonnelEmployeeMapperTest extends BaseDbUnitTest {
-
-    @Resource
-    private PersonnelEmployeeMapper employeeMapper;
-    @Resource
-    private PersonnelEmployeeCnProfileMapper profileMapper;
-    @Resource
-    private PersonnelEmployeeVisaPermitMapper permitMapper;
-
-    @BeforeEach
-    void setUp() {
-        TenantContextHolder.setTenantId(1L);
-    }
-
-    @AfterEach
-    void tearDown() {
-        TenantContextHolder.clear();
-    }
-
+class PersonnelEmployeeMapperTest extends PersonnelV2TestSupport {
     @Test
-    void nativeSnowflakeAndTenantAndCalendarDateRoundTrip() {
-        PersonnelEmployeeDO employee = insertEmployee(12L, "EMP1");
-        assertTrue(employee.getId() > 9_007_199_254_740_991L);
-        PersonnelEmployeeDO saved = employeeMapper.selectById(employee.getId());
-        assertEquals(1L, saved.getTenantId());
-        assertEquals(LocalDate.of(1990, 1, 2), saved.getBirthDate());
-        assertFalse(saved.getDeleted());
+    void snowflakeCalendarDateAndTenantRoundTrip() {
+        var employee = insert("E1");
+        assertTrue(employee.getId() > 9007199254740991L);
+        assertEquals(1L, employee.getTenantId()); assertFalse(employee.getDeleted());
+        assertEquals(LocalDate.of(1974, 12, 8), employee.getBirthDate());
+        assertEquals(1, employeeMapper.selectListByEmployeeNos(List.of("E1")).size());
+        assertTrue(employeeMapper.selectListByEmployeeNos(List.of()).isEmpty());
         TenantContextHolder.setTenantId(2L);
         assertNull(employeeMapper.selectById(employee.getId()));
+        assertTrue(employeeMapper.selectListByEmployeeNos(List.of("E1")).isEmpty());
     }
 
     @Test
-    void naturalKeyBatchLookups() {
-        PersonnelEmployeeDO first = insertEmployee(12L, "EMP1");
-        PersonnelEmployeeDO second = insertEmployee(13L, "EMP2");
-        second.setPassportNo("P2");
-        employeeMapper.updateById(second);
-        insertEmployee(99L, "EMP3");
-        assertEquals(2, employeeMapper.selectListByNaturalKeys(List.of(first.getEmployeeNo()),
-                List.of(), List.of("P2"), List.of()).size());
-        assertTrue(employeeMapper.selectListByNaturalKeys(List.of(), null, List.of(), null).isEmpty());
+    void filtersStayInSqlAndTotalsMatchPageSize() {
+        var first = insert("E1"); var second = insert("E2");
+        second.setDutyStatus("ON_DUTY_NIGHT"); second.setNationality("Nigerien");
+        second.setShiftArrivalDate(TODAY.minusDays(28)); employeeMapper.updateById(second);
+        var req = new PersonnelEmployeePageReqVO(); req.setPageSize(1); req.setDutyStatus("ON_DUTY_NIGHT");
+        var page = employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, List.of(102L), null, null,
+                TODAY.minusMonths(2).plusDays(7), TODAY.minusDays(28)).orderByAsc(PersonnelEmployeeDO::getId));
+        assertEquals(1, page.getTotal()); assertEquals(second.getId(), page.getList().getFirst().getId());
+        req.setDutyStatus("ON_HOLD");
+        assertEquals(0, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
+        req.setDutyStatus(null); req.setKeyword("E%");
+        assertEquals(0, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
+        req.setKeyword("zhang");
+        assertEquals(2, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
+        req.setKeyword(null); req.setPersonnelType("PURE_CONTRACTOR");
+        assertEquals(0, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
+        req.setPersonnelType(null); req.setCompany("CPTDC"); req.setWorkLocation("CPF");
+        assertEquals(2, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
+        // Certificate filter: specific cert (in multi-cert string) and NONE/无
+        first.setCertificates("电工证, 气体检测员证 (AGT)");
+        employeeMapper.updateById(first);
+        req.setCertificate("电工证");
+        assertEquals(1, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
+        req.setCertificate("气体检测员证 (AGT)");
+        assertEquals(1, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
+        req.setCertificate("无");
+        assertEquals(1, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
+        req.setCertificate("焊工证");
+        assertEquals(0, employeeMapper.selectPage(req, employeeMapper.rosterQuery(req, null, null, null, null, null)).getTotal());
+    }
+
+    @Test
+    void pendingStatusUpdateIsConditionalAndArchiveIsAppendOnlyAndTenantScoped() {
+        var employee = insert("E1"); var transfer = pending(employee);
+        assertTrue(transferMapper.selectActivePendingEmployeeIds(List.of(employee.getId())).contains(employee.getId()));
+        transfer.setStatus("ACCEPTED");
+        assertEquals(1, transferMapper.updateStatusFromPending(transfer));
+        assertEquals(0, transferMapper.updateStatusFromPending(transfer));
+        assertTrue(transferMapper.selectActivePendingEmployeeIds(List.of(employee.getId())).isEmpty());
+        var archive = new PersonnelDailyArchiveDO();
+        archive.setArchiveDate(TODAY); archive.setEmployeeId(employee.getId()); archive.setEmployeeNo("E1");
+        archive.setEnglishName("Zhang San"); archive.setDeptId(102L); archive.setDepartmentName("管道部");
+        archive.setArea("Goumeri"); archive.setWorkLocation("CPF"); archive.setCompany("CPTDC"); archive.setPersonnelType("OWN_DIRECT");
+        archive.setPosition("Engineer"); archive.setNationality("Chinese"); archive.setSex(1); archive.setAgeOnDate(52);
+        archive.setDutyStatus("ON_DUTY_DAY"); archive.setEmploymentStatus("ACTIVE"); archive.setCapturedAt(clock.now()); archive.setIsLate(false);
+        archiveMapper.insertBatch(List.of(archive));
+        assertEquals(1, archiveMapper.countByArchiveDate(TODAY));
         TenantContextHolder.setTenantId(2L);
-        assertTrue(employeeMapper.selectListByNaturalKeys(List.of("EMP1"), null, null, null).isEmpty());
+        assertEquals(0, archiveMapper.countByArchiveDate(TODAY));
     }
-
     @Test
-    void cnReportJoinsBaseTablesAndExcludesDeletedAndOtherTenants() {
-        PersonnelEmployeeDO employee = insertEmployee(12L, "EMP1");
-        PersonnelEmployeeCnProfileDO profile = new PersonnelEmployeeCnProfileDO();
-        profile.setEmployeeId(employee.getId());
-        profile.setPersonnelAttribute("EXPERT");
-        profile.setDepartmentName("Production");
-        profile.setCnPosition("Engineer");
-        profile.setDomesticPhone("13800000000");
-        profile.setIsInProjectCountry(false);
-        profileMapper.insert(profile);
-        assertTrue(profile.getId() > 9_007_199_254_740_991L);
-        var rows = employeeMapper.selectCnReport();
-        assertEquals(1, rows.size());
-        assertEquals(employee.getId(), rows.getFirst().getEmployeeId());
-        assertEquals("Test", rows.getFirst().getEnglishName());
-        assertEquals("EXPERT", rows.getFirst().getPersonnelAttribute());
-        assertEquals(employee.getBirthDate(), rows.getFirst().getBirthDate());
-        assertNull(rows.getFirst().getChinaIdNo());
-        assertNull(rows.getFirst().getReportedCampName());
-        TenantContextHolder.setTenantId(2L);
-        assertTrue(employeeMapper.selectCnReport().isEmpty());
-        TenantContextHolder.setTenantId(1L);
-        profileMapper.deleteById(profile.getId());
-        assertTrue(employeeMapper.selectCnReport().isEmpty());
-    }
-
-    @Test
-    void currentPermitLookupKeepsHistorySeparate() {
-        PersonnelEmployeeDO employee = insertEmployee(12L, "EMP1");
-        PersonnelEmployeeVisaPermitDO history = new PersonnelEmployeeVisaPermitDO();
-        history.setEmployeeId(employee.getId());
-        history.setPermitCategory("WORK_PERMIT");
-        history.setIsCurrent(false);
-        permitMapper.insert(history);
-        PersonnelEmployeeVisaPermitDO current = new PersonnelEmployeeVisaPermitDO();
-        current.setEmployeeId(employee.getId());
-        current.setPermitCategory("WORK_PERMIT");
-        current.setIsCurrent(true);
-        current.setExpiryDate(LocalDate.of(2027, 6, 1));
-        permitMapper.insert(current);
-        assertTrue(current.getId() > 9_007_199_254_740_991L);
-        var saved = permitMapper.selectCurrentByEmployeeIdAndCategory(employee.getId(), "WORK_PERMIT");
-        assertEquals(current.getId(), saved.getId());
-        assertEquals(current.getExpiryDate(), saved.getExpiryDate());
-        assertNull(permitMapper.selectCurrentByEmployeeIdAndCategory(employee.getId(), "ENTRY_VISA"));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"employeeNo", "chineseName", "englishName"})
-    void keywordMatchesOnlyRosterNamesAndNumberWithinAreaDepartmentAndTenant(String field) {
-        PersonnelEmployeeDO target = insertEmployee(12L, "EMP1");
-        PersonnelEmployeeDO wrongArea = insertEmployee(12L, "EMP2");
-        PersonnelEmployeeDO wrongDept = insertEmployee(13L, "EMP3");
-        PersonnelEmployeeDO deleted = insertEmployee(12L, "EMP4");
-        TenantContextHolder.setTenantId(2L);
-        PersonnelEmployeeDO wrongTenant = insertEmployee(12L, "EMP5");
-        for (PersonnelEmployeeDO employee : List.of(target, wrongArea, wrongDept, deleted, wrongTenant)) {
-            TenantContextHolder.setTenantId(employee == wrongTenant ? 2L : 1L);
-            employee.setArea(employee == wrongArea ? "Goumeri Annex" : "Goumeri");
-            cn.hutool.core.util.ReflectUtil.setFieldValue(employee, field, "MATCH-" + employee.getId());
-            employeeMapper.updateById(employee);
-        }
-        TenantContextHolder.setTenantId(1L);
-        employeeMapper.deleteById(deleted.getId());
-        PersonnelEmployeeDO phoneOnly = insertEmployee(12L, "EMP6");
-        phoneOnly.setArea("Goumeri");
-        phoneOnly.setPhoneNo("PREFIX-MATCH-SUFFIX");
-        employeeMapper.updateById(phoneOnly);
-        PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
-        req.setKeyword("MATCH");
-        req.setArea("Goumeri");
-
-        var page = employeeMapper.selectEmployeePage(req, List.of(12L));
-
-        assertEquals(1L, page.getTotal());
-        assertEquals(List.of(target.getId()), page.getList().stream().map(PersonnelEmployeeDO::getId).toList());
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"LT-001", "lt001", "pierre", "pIeRrE", "%", "_", "!", "\\\\"})
-    void keywordNormalizesNumbersAndMatchesNamesCaseInsensitivelyAndLiterally(String keyword) {
-        var target = insertEmployee(12L, "LT001");
-        target.setEnglishName("Pierre %_!\\\\ Test");
-        employeeMapper.updateById(target);
-        insertEmployee(12L, "OTHER");
-        var req = new PersonnelEmployeePageReqVO();
-        req.setKeyword(keyword);
-
-        var page = employeeMapper.selectEmployeePage(req, List.of(12L));
-
-        assertEquals(List.of(target.getId()), page.getList().stream().map(PersonnelEmployeeDO::getId).toList());
-    }
-
-    @ParameterizedTest
-    @NullAndEmptySource
-    @ValueSource(strings = {" ", "\t"})
-    void blankKeywordDoesNotFilterAndPaginationStillOrdersById(String keyword) {
-        insertEmployee(12L, "EMP1");
-        PersonnelEmployeeDO last = insertEmployee(13L, "EMP2");
-        PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
-        req.setKeyword(keyword);
-        req.setArea("");
-        req.setPageSize(1);
-
-        var page = employeeMapper.selectEmployeePage(req, null);
-
-        assertEquals(2L, page.getTotal());
-        assertEquals(List.of(last.getId()), page.getList().stream().map(PersonnelEmployeeDO::getId).toList());
-    }
-
-    @Test
-    void pageQueryCombinesLegacyFiltersWithNewAreaAndKeyword() {
-        PersonnelEmployeeDO target = insertEmployee(12L, "EMP1");
-        target.setChineseName("测试甲");
-        target.setArea("Sokor");
-        target.setPlant("PLANT_1");
-        target.setDutyStatus("STANDBY");
-        target.setSiteManagerUserId(7L);
-        employeeMapper.updateById(target);
-        PersonnelEmployeePageReqVO req = new PersonnelEmployeePageReqVO();
-        req.setEmployeeNo(" em-p 1 ");
-        req.setNationality("CN");
-        req.setPlant("PLANT_1");
-        req.setArea("Sokor");
-        req.setName("测试");
-        req.setKeyword("EMP");
-        req.setEmploymentStatus("ACTIVE");
-        req.setDutyStatus("STANDBY");
-        req.setSiteManagerUserId(7L);
-
-        assertEquals(1L, employeeMapper.selectEmployeePage(req, List.of(12L)).getTotal());
-        req.setDutyStatus("ON_DUTY");
-        assertEquals(0L, employeeMapper.selectEmployeePage(req, List.of(12L)).getTotal());
-    }
-
-    @Test
-    void summaryQueryBoundsActiveRowsAndKeepsDepartmentTenantAndDeleteFilters() {
-        var first = insertEmployee(12L, "EMP1");
-        insertEmployee(13L, "EMP2");
-        var inactive = insertEmployee(12L, "EMP3");
-        employeeMapper.updateById(new PersonnelEmployeeDO().setId(inactive.getId()).setEmploymentStatus("DEMOBILIZED"));
-        var deleted = insertEmployee(12L, "EMP4");
-        employeeMapper.deleteById(deleted.getId());
-        insertEmployee(99L, "EMP5");
-        TenantContextHolder.setTenantId(2L);
-        insertEmployee(12L, "EMP6");
-        TenantContextHolder.setTenantId(1L);
-
-        assertEquals(List.of(first.getId()), employeeMapper.selectActiveByDepartments(List.of(12L, 13L), 1)
-                .stream().map(PersonnelEmployeeDO::getId).toList());
-        assertEquals(2, employeeMapper.selectActiveByDepartments(List.of(12L, 13L), null).size());
-    }
-
-    private PersonnelEmployeeDO insertEmployee(Long deptId, String employeeNo) {
-        PersonnelEmployeeDO employee = new PersonnelEmployeeDO();
-        employee.setDeptId(deptId);
-        employee.setEmployeeNo(employeeNo);
-        employee.setEnglishName("Test");
-        employee.setNationality("Chinese");
-        employee.setBirthDate(LocalDate.of(1990, 1, 2));
-        employeeMapper.insert(employee);
-        return employee;
-    }
-
-    @TestConfiguration(proxyBeanMethods = false)
-    static class TenantTestConfiguration {
-
-        @Bean
-        @Lazy(false)
-        TenantLineInnerInterceptor tenantLineInnerInterceptor(MybatisPlusInterceptor interceptor) {
-            TenantLineInnerInterceptor inner = new TenantLineInnerInterceptor(
-                    new TenantDatabaseInterceptor(new TenantProperties()));
-            MyBatisUtils.addInterceptor(interceptor, inner, 0);
-            return inner;
-        }
-
+    void transferPagingUsesSourceTargetAreaAndReadOnlyTimelines() {
+        var employee = insert("E1"); var transfer = pending(employee);
+        var areaRead = new cn.iocoder.yudao.module.personnel.service.security.PersonnelScope.Scope(
+                java.util.Set.of(), java.util.Set.of(), java.util.Set.of("Goumeri"), false, true);
+        var chief = new cn.iocoder.yudao.module.personnel.service.security.PersonnelScope(
+                List.of(areaRead), List.of(), false, false, false);
+        var page = new cn.iocoder.yudao.framework.common.pojo.PageParam();
+        assertEquals(0, transferMapper.selectTransferPage(page, "INCOMING", null, null, 9L, chief).getTotal());
+        assertEquals(0, transferMapper.selectTransferPage(page, "TIMELINE", null, null, 9L, chief).getTotal());
+        transfer.setStatus("ACCEPTED"); transferMapper.updateStatusFromPending(transfer);
+        assertEquals(1, transferMapper.selectTransferPage(page, "TIMELINE", null, null, 9L, chief).getTotal());
+        assertEquals(0, transferMapper.selectTransferPage(page, "TIMELINE", null, null, 9L,
+                cn.iocoder.yudao.module.personnel.service.security.PersonnelScope.NONE).getTotal());
+        var write = new cn.iocoder.yudao.module.personnel.service.security.PersonnelScope.Scope(
+                java.util.Set.of(102L), java.util.Set.of("PLANT_1"), java.util.Set.of(), true);
+        var maintainer = new cn.iocoder.yudao.module.personnel.service.security.PersonnelScope(
+                List.of(write), List.of(write), true, false, false);
+        assertEquals(1, transferMapper.selectTransferPage(page, "OUTGOING", null, null, 9L, maintainer).getTotal());
+        assertEquals(0, transferMapper.selectTransferPage(page, "INCOMING", null, null, 9L, maintainer).getTotal());
     }
 
 }
